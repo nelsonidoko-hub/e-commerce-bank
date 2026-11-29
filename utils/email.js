@@ -58,51 +58,117 @@ function fromLine(storeName) {
   return `"${name}" <${email || 'onboarding@resend.dev'}>`
 }
 
-let warnedNoSender = false
-async function sendWithBrevo({ to, subject, html, storeName, replyTo }) {
+// Each send returns what happened: { ok, service, status, detail }. Failures
+// are also logged on Render, with a hint for the usual causes.
+async function sendWithBrevo({ to, subject, html, storeName, replyTo, headers }) {
   const from = sender(storeName)
   if (!from.email) {
-    if (!warnedNoSender) console.error('Email: BREVO_API_KEY is set but EMAIL_FROM is empty. Set it to a sender verified in Brevo.')
-    warnedNoSender = true
-    return
+    const detail = 'BREVO_API_KEY is set but EMAIL_FROM is empty. Set it to a sender verified in Brevo.'
+    console.error('Email:', detail)
+    return { ok: false, service: 'brevo', status: 0, detail }
   }
-  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
-    method: 'POST',
-    headers: { 'api-key': process.env.BREVO_API_KEY, 'Content-Type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({
-      sender: from,
-      to: [to].flat().filter(Boolean).map((email) => ({ email })),
-      ...(replyTo ? { replyTo: { email: replyTo } } : {}),
-      subject,
-      htmlContent: html,
-    }),
-  })
-  if (!res.ok) console.error('Email failed (Brevo):', res.status, await res.text())
+  try {
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: { 'api-key': process.env.BREVO_API_KEY, 'Content-Type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        sender: from,
+        to: [to].flat().filter(Boolean).map((email) => ({ email })),
+        ...(replyTo ? { replyTo: { email: replyTo } } : {}),
+        ...(headers ? { headers } : {}),
+        subject,
+        htmlContent: html,
+      }),
+    })
+    const text = await res.text()
+    if (!res.ok) {
+      console.error('Email failed (Brevo):', res.status, text, '|', emailHint('brevo', res.status, text))
+      return { ok: false, service: 'brevo', status: res.status, detail: text }
+    }
+    console.log(`Email sent (Brevo): "${subject}" -> ${[to].flat().join(', ')}`)
+    return { ok: true, service: 'brevo', status: res.status, detail: text }
+  } catch (error) {
+    console.error('Email failed (Brevo): could not reach Brevo:', error.message)
+    return { ok: false, service: 'brevo', status: 0, detail: error.message }
+  }
 }
 
-async function sendWithResend({ to, subject, html, storeName, replyTo }) {
-  const res = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      from: fromLine(storeName),
-      ...(replyTo ? { reply_to: replyTo } : {}),
-      to,
-      subject,
-      html,
-    }),
-  })
-  if (!res.ok) console.error('Email failed (Resend):', res.status, await res.text())
+async function sendWithResend({ to, subject, html, storeName, replyTo, headers }) {
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: fromLine(storeName),
+        ...(replyTo ? { reply_to: replyTo } : {}),
+        ...(headers ? { headers } : {}),
+        to,
+        subject,
+        html,
+      }),
+    })
+    const text = await res.text()
+    if (!res.ok) {
+      console.error('Email failed (Resend):', res.status, text, '|', emailHint('resend', res.status, text))
+      return { ok: false, service: 'resend', status: res.status, detail: text }
+    }
+    console.log(`Email sent (Resend): "${subject}" -> ${[to].flat().join(', ')}`)
+    return { ok: true, service: 'resend', status: res.status, detail: text }
+  } catch (error) {
+    console.error('Email failed (Resend): could not reach Resend:', error.message)
+    return { ok: false, service: 'resend', status: 0, detail: error.message }
+  }
+}
+
+// Plain-English advice for the usual reasons an email service says no
+export function emailHint(service, status, detail = '') {
+  const d = String(detail).toLowerCase()
+  if (service === 'none') return 'No email service is set up: add BREVO_API_KEY and EMAIL_FROM in Render → Environment, then redeploy.'
+  if (service === 'brevo') {
+    if (d.includes('ip')) return 'Brevo blocked Render\'s address. In Brevo: your name (top right) → Security → Authorised IPs → turn off "block unknown IP addresses" (Render\'s address changes, so you can\'t list it).'
+    if (d.includes('sender') || d.includes('from')) return 'Brevo does not accept the sender. In Brevo → Senders, Domains & Dedicated IPs → Senders, add and verify the exact address in EMAIL_FROM (check the confirmation email Brevo sends to it).'
+    if (d.includes('not activated') || d.includes('activate') || d.includes('suspended') || status === 403) return 'Your Brevo account cannot send yet. Log in to Brevo and finish the account profile; if it says the account is not activated or is under review, contact Brevo support to activate transactional emails.'
+    if (status === 401) return 'Brevo rejected the API key. Create a new key in Brevo → SMTP & API → API Keys (not the SMTP key), paste it into BREVO_API_KEY on Render, then redeploy.'
+    if (status === 0) return 'Render could not reach Brevo. Try again in a minute; if it keeps failing, check EMAIL_FROM and BREVO_API_KEY.'
+    return 'Brevo refused the email; the message above says why.'
+  }
+  if (service === 'resend') {
+    if (d.includes('domain')) return 'Resend only sends to other people from a verified domain. Verify your domain in Resend, or use Brevo with a verified Gmail sender instead.'
+    if (status === 401 || status === 403) return 'Resend rejected the API key. Create a new key and paste it into RESEND_API_KEY on Render.'
+    return 'Resend refused the email; the message above says why.'
+  }
+  return ''
+}
+
+export function emailService() {
+  if (process.env.BREVO_API_KEY) return 'brevo'
+  if (process.env.RESEND_API_KEY) return 'resend'
+  return 'none'
 }
 
 async function sendEmail(message) {
-  if (!message.to) return
+  if (!message.to) return { ok: false, service: emailService(), status: 0, detail: 'No address to send to' }
   if (process.env.BREVO_API_KEY) return sendWithBrevo(message)
   if (process.env.RESEND_API_KEY) return sendWithResend(message)
   console.log(`[email skipped - no BREVO_API_KEY or RESEND_API_KEY] ${message.subject} -> ${message.to}`)
+  return { ok: false, service: 'none', status: 0, detail: 'No BREVO_API_KEY or RESEND_API_KEY on the server' }
+}
+
+// The founder's "Send a test email": the real path every email takes, and
+// the answer the email service gave
+export async function sendTestEmail(to) {
+  const platform = process.env.PLATFORM_NAME || 'ShopBuilder'
+  const result = await sendEmail({
+    to,
+    subject: `${platform}: test email`,
+    storeName: platform,
+    html: layout('Emails are working', `<p>If you can read this, ${esc(platform)} can send emails: order confirmations, password resets and client invites.</p><p>Sent at ${esc(new Date().toISOString())}.</p>`, platform),
+  })
+  const { email } = sender(platform)
+  return { ...result, from: email || '', hint: result.ok ? '' : emailHint(result.service, result.status, result.detail) }
 }
 
 function layout(heading, body, storeName) {
@@ -439,7 +505,7 @@ export async function sendPlatformPasswordReset(user, resetUrl) {
 
 // A shop the founder made for a client: invite them to set their password
 export async function sendClientInvite(user, shopName, inviteUrl) {
-  await sendEmail({
+  return sendEmail({
     to: user.email,
     storeName: platformName(),
     subject: `Your shop "${shopName}" is ready on ${platformName()}`,
@@ -450,6 +516,153 @@ export async function sendClientInvite(user, shopName, inviteUrl) {
        <p><a href="${esc(inviteUrl)}" style="background:#111;color:#fff;padding:10px 18px;text-decoration:none;border-radius:6px;display:inline-block">Set my password</a></p>
        <p style="color:#888;font-size:13px">Link expired? Use "Forgot password" on the login page with this email.</p>`,
       platformName()
+    ),
+  })
+}
+
+// ---------- newsletter ----------
+
+const button = (href, label) =>
+  `<p><a href="${esc(href)}" style="background:#111;color:#fff;padding:10px 18px;text-decoration:none;border-radius:6px;display:inline-block">${esc(label)}</a></p>`
+
+// Plain text from the owner -> safe paragraphs
+const paragraphs = (text) =>
+  String(text || '')
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => `<p style="line-height:1.6">${esc(p).replace(/\n/g, '<br>')}</p>`)
+    .join('')
+
+export const loadStoreForEmail = (ref) => loadStore(ref)
+
+// Sign-up from the shop's form: one click to confirm, so nobody can put
+// someone else's address on the list
+export async function sendNewsletterConfirm(subscriber, shop) {
+  const store = await loadStore(shop)
+  return sendEmail({
+    to: subscriber.email,
+    replyTo: store.notifyEmail,
+    storeName: store.name,
+    subject: `Confirm your subscription to ${store.name}`,
+    html: layout(
+      'One more step',
+      `<p>Please confirm you want emails from ${esc(store.name)}: new arrivals, offers and news.</p>
+       ${button(store.url(`/newsletter/confirm?t=${subscriber.token}`), 'Yes, subscribe me')}
+       <p style="color:#888;font-size:13px">If you didn't sign up, ignore this email and you won't hear from us.</p>`,
+      store.name
+    ),
+  })
+}
+
+// One newsletter to one subscriber. `store` comes from loadStoreForEmail,
+// loaded once per batch.
+export async function sendNewsletterEmail(campaign, subscriber, store) {
+  const unsubscribe = store.url(`/unsubscribe?t=${subscriber.token}`)
+  const api = (process.env.API_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '')
+  // Lets Gmail and others show their own "Unsubscribe" button
+  const headers = api
+    ? { 'List-Unsubscribe': `<${api}/api/newsletter-unsubscribe/${subscriber.token}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
+    : { 'List-Unsubscribe': `<${unsubscribe}>` }
+  const image = /^https:\/\//.test(campaign.image || '')
+    ? `<p><img src="${esc(campaign.image)}" alt="" style="max-width:100%;border-radius:8px"></p>`
+    : ''
+  const link = campaign.buttonLabel && campaign.buttonLink
+    ? button(/^https?:\/\//.test(campaign.buttonLink) ? campaign.buttonLink : store.url(campaign.buttonLink), campaign.buttonLabel)
+    : ''
+  const hello = subscriber.name ? `<p>Hi ${esc(subscriber.name)},</p>` : ''
+  return sendEmail({
+    to: subscriber.email,
+    replyTo: store.notifyEmail,
+    storeName: store.name,
+    subject: campaign.subject,
+    headers,
+    html: layout(
+      campaign.subject,
+      `${image}${hello}${paragraphs(campaign.body)}${link}
+       <p style="color:#888;font-size:12px;margin-top:28px">You're getting this because you subscribed to ${esc(store.name)}.
+       <a href="${esc(unsubscribe)}" style="color:#888">Unsubscribe</a></p>`,
+      store.name
+    ),
+  })
+}
+
+// ---------- bookings ----------
+
+const longDate = (date) =>
+  new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+const clock = (time) => {
+  const [h, m] = time.split(':').map(Number)
+  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
+}
+
+function bookingBlock(b) {
+  const who = b.kind === 'seats' ? `<br>For ${b.partySize} ${b.partySize === 1 ? 'person' : 'people'}` : ''
+  const price = b.price > 0 ? `<br>${naira(b.price)}${b.kind === 'seats' ? ' per person' : ''}` : ''
+  return `<p style="background:#f6f6f6;padding:12px 16px;border-radius:8px;line-height:1.6">
+    <b>${esc(b.serviceName)}</b><br>${esc(longDate(b.date))} at ${esc(clock(b.time))}${who}${price}<br>
+    Reference: <b>${esc(b.reference)}</b></p>`
+}
+
+const manageLink = (b, store) => store.url(`/booking/${b.reference}?t=${b.manageToken}`)
+
+// Straight after booking: confirmed, or waiting for the shop
+export async function sendBookingReceived(booking) {
+  if (!booking.customer?.email) return { ok: false, detail: 'No email' }
+  const store = await loadStore(booking.store)
+  const confirmed = booking.status === 'confirmed'
+  return sendEmail({
+    to: booking.customer.email,
+    replyTo: store.notifyEmail,
+    storeName: store.name,
+    subject: confirmed ? `Booking confirmed: ${booking.reference}` : `Booking request received: ${booking.reference}`,
+    html: layout(
+      confirmed ? `You're booked, ${booking.customer.name}!` : `Thanks, ${booking.customer.name}`,
+      `<p>${confirmed ? 'See you then.' : `${esc(store.name)} will confirm your booking soon. We'll email you when they do.`}</p>
+       ${bookingBlock(booking)}
+       ${button(manageLink(booking, store), 'View or cancel')}`,
+      store.name
+    ),
+  })
+}
+
+// The shop confirmed or cancelled it
+export async function sendBookingStatus(booking) {
+  if (!booking.customer?.email) return { ok: false, detail: 'No email' }
+  if (!['confirmed', 'cancelled'].includes(booking.status)) return { ok: false, detail: 'Nothing to tell' }
+  const store = await loadStore(booking.store)
+  const confirmed = booking.status === 'confirmed'
+  return sendEmail({
+    to: booking.customer.email,
+    replyTo: store.notifyEmail,
+    storeName: store.name,
+    subject: confirmed ? `Booking confirmed: ${booking.reference}` : `Booking cancelled: ${booking.reference}`,
+    html: layout(
+      confirmed ? 'Your booking is confirmed' : 'Your booking was cancelled',
+      `${bookingBlock(booking)}
+       ${confirmed ? button(manageLink(booking, store), 'View or cancel') : `<p>Want another time? ${button(store.url('/book'), 'Book again')}</p>`}`,
+      store.name
+    ),
+  })
+}
+
+export async function notifyAdminNewBooking(booking) {
+  const store = await loadStore(booking.store)
+  if (!store.notifyEmail) return { ok: false, detail: 'No shop email' }
+  const c = booking.customer
+  const status = booking.status === 'pending' ? '<p><b>Waiting for you to confirm it</b> in Admin → Bookings.</p>' : ''
+  const cancelled = booking.status === 'cancelled'
+  return sendEmail({
+    to: store.notifyEmail,
+    storeName: store.name,
+    subject: cancelled ? `Booking cancelled by customer: ${booking.reference}` : `New booking: ${booking.serviceName}, ${booking.date} ${booking.time}`,
+    html: layout(
+      cancelled ? 'A customer cancelled' : 'New booking',
+      `${bookingBlock(booking)}
+       <p><b>${esc(c.name)}</b><br>${esc(c.phone)}<br>${esc(c.email)}</p>
+       ${booking.note ? `<p><b>Note:</b> ${esc(booking.note)}</p>` : ''}${cancelled ? '' : status}
+       ${button(store.url('/admin/bookings'), 'Open bookings')}`,
+      store.name
     ),
   })
 }

@@ -5,6 +5,7 @@ import { startOrderExpiryJob } from './utils/expireOrders.js'
 import { fixOldIndexes } from './utils/fixIndexes.js'
 import { refreshTemplates } from './utils/templates.js'
 import { startBillingJob } from './utils/billing.js'
+import { startNewsletterJob } from './utils/newsletterJob.js'
 
 dotenv.config()
 
@@ -32,6 +33,7 @@ mongoose
     await refreshTemplates().catch((e) => console.error('Template load failed:', e.message))
     startOrderExpiryJob()
     startBillingJob()
+    startNewsletterJob()
   })
   .catch((err) => console.error('MongoDB connection error:', err))
 
@@ -39,4 +41,9 @@ const PORT = process.env.PORT || 5000
 
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`)
+  // Which email service is in use, so a missing setting shows in Render's logs
+  const from = process.env.EMAIL_FROM || '(EMAIL_FROM not set)'
+  if (process.env.BREVO_API_KEY) console.log(`Email: Brevo, sending from ${from}`)
+  else if (process.env.RESEND_API_KEY) console.log(`Email: Resend, sending from ${from}`)
+  else console.log('Email: OFF. No BREVO_API_KEY or RESEND_API_KEY, so no emails are sent.')
 })

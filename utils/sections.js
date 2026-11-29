@@ -54,6 +54,10 @@ export const SECTION_TYPES = {
   },
   // Uses the WhatsApp number from Admin → Settings
   whatsapp: { label: 'WhatsApp chat', fields: { heading: text(120), text: text(300), buttonLabel: text(40) } },
+  // Shown only while the newsletter is switched on (Admin → Newsletter)
+  newsletter: { label: 'Newsletter signup', fields: { heading: text(120), text: text(300), buttonLabel: text(40) } },
+  // The shop's bookable services, each with a button to book (Admin → Bookings)
+  booking: { label: 'Bookings', fields: { title: text(120), text: text(300), buttonLabel: text(40) } },
 }
 
 export class SectionError extends Error {}

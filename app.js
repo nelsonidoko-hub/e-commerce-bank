@@ -1,3 +1,7 @@
+import seoRoutes from './routes/seoRoutes.js'
+import newsletterRoutes from './routes/newsletterRoutes.js'
+import bookingRoutes from './routes/bookingRoutes.js'
+import { oneClickUnsubscribe } from './controllers/newsletterController.js'
 import express from 'express'
 import helmet from 'helmet'
 import corsMiddleware from './middleware/corsConfig.js'
@@ -55,6 +59,9 @@ export function createApp() {
   app.use('/api/founder', founderRoutes)
   app.use('/api/market', marketRouter)
   app.use('/api/studio', studioRoutes)
+  app.use('/api/seo', seoRoutes)
+  // Gmail's one-click unsubscribe: the token says which subscriber, not the address
+  app.post('/api/newsletter-unsubscribe/:token', oneClickUnsubscribe)
 
   // Everything else is for one shop: work out which (req.store), then hide it
   // from visitors if it isn't live. See middleware/storeMiddleware.js.
@@ -77,6 +84,8 @@ export function createApp() {
   app.use('/api/billing', billingRoutes)
   app.use('/api/domain', domainRoutes)
   app.use('/api/market-settings', marketSettingsRouter)
+  app.use('/api/newsletter', newsletterRoutes)
+  app.use('/api/bookings', bookingRoutes)
 
   // Catch-all so errors come back as JSON and never expose a stack trace
   app.use((err, req, res, next) => {

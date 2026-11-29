@@ -62,3 +62,7 @@ export const shopCreateLimiter = makeLimiter(60, 10, 'Too many new shops from he
 // Market Square: counting clicks and reporting listings
 export const marketClickLimiter = makeLimiter(1, 60, 'Too many requests. Please slow down.')
 export const marketReportLimiter = makeLimiter(60, 10, 'Too many reports from here. Please try again later.')
+
+// Newsletter sign-ups and booking: enough for real customers, not for scripts
+export const newsletterLimiter = makeLimiter(60, 10, 'Too many sign-ups from here. Please try again later.')
+export const bookingLimiter = makeLimiter(60, 15, 'Too many bookings from here. Please try again later.')

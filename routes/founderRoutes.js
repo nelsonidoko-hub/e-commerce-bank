@@ -1,6 +1,6 @@
 import express from 'express'
 import { platformProtect } from '../controllers/platformController.js'
-import { superadminOnly, overview, listShops, getShop, shopAction, listTeam, addDesigner, removeDesigner, createClientShop } from '../controllers/founderController.js'
+import { superadminOnly, overview, listShops, getShop, shopAction, listTeam, addDesigner, removeDesigner, createClientShop, testEmail, emailStatus } from '../controllers/founderController.js'
 import { paymentSettingsLimiter } from '../middleware/rateLimiters.js'
 
 // The founder dashboard. Platform owner (superadmin) only.
@@ -16,5 +16,7 @@ router.get('/team', listTeam)
 router.post('/clients', createClientShop)
 router.post('/team', addDesigner)
 router.delete('/team/:id', removeDesigner)
+router.get('/email-status', emailStatus)
+router.post('/test-email', paymentSettingsLimiter, testEmail)
 
 export default router

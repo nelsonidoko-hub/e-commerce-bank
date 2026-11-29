@@ -15,7 +15,7 @@ import { addMonth, nextPeriodStart } from '../utils/billing.js'
 import { forgetStore } from '../middleware/storeMiddleware.js'
 import { createShop, checkSlug, slugify, ShopError } from '../utils/createShop.js'
 import { freshTemplates, isSelectableTemplate } from '../utils/templates.js'
-import { sendClientInvite } from '../utils/email.js'
+import { sendClientInvite, sendTestEmail, emailService, emailHint } from '../utils/email.js'
 import { platformLink } from './platformController.js'
 
 // The founder dashboard: the whole platform at a glance, and the few things
@@ -94,6 +94,8 @@ export const createClientShop = async (req, res) => {
 
     let invited = false
     let inviteUrl = ''
+    let emailSent = false
+    let emailProblem = ''
     if (isNew) {
       const raw = crypto.randomBytes(32).toString('hex')
       await User.updateOne(
@@ -102,11 +104,14 @@ export const createClientShop = async (req, res) => {
       )
       // Also returned to the founder, to send by WhatsApp if the email doesn't arrive
       inviteUrl = platformLink(`/reset-password/${raw}?invite=1`)
-      sendClientInvite(client, shopName, inviteUrl).catch((e) => console.error('Client invite failed:', e.message))
+      // Wait for the answer, so the founder knows straight away if it failed
+      const sent = await sendClientInvite(client, shopName, inviteUrl).catch((e) => ({ ok: false, service: 'unknown', detail: e.message }))
+      emailSent = Boolean(sent?.ok)
+      if (!emailSent) emailProblem = sent?.service ? emailHint(sent.service, sent.status, sent.detail) || 'The email could not be sent.' : 'The email could not be sent.'
       invited = true
     }
     await PlatformAction.create({ by: req.user._id, byEmail: req.user.email, store: store._id, storeName: store.name, action: 'create-for-client', details: `${email}${isNew ? ' (new account, invite sent)' : ' (existing account)'}` })
-    res.status(201).json({ shopId: store._id, slug: store.slug, url: storeUrl(store), invited, inviteUrl, existingAccount: !isNew })
+    res.status(201).json({ shopId: store._id, slug: store.slug, url: storeUrl(store), invited, inviteUrl, existingAccount: !isNew, emailSent, emailProblem })
   } catch (error) {
     if (error instanceof ShopError) return res.status(400).json({ message: error.message })
     serverError(res, error, 'createClientShop')
@@ -377,4 +382,26 @@ export const shopAction = async (req, res) => {
   } catch (error) {
     serverError(res, error, 'founderShopAction')
   }
+}
+
+// POST /api/founder/test-email { to? }  (founder)
+// Sends a real email and shows what the email service answered, so a
+// problem (unverified sender, blocked address, wrong key) can be fixed
+// without digging through Render's logs.
+export const testEmail = async (req, res) => {
+  const to = String(req.body?.to || req.user?.email || '').trim().toLowerCase()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to) || to.length > 200) return res.status(400).json({ message: 'Enter a valid email address' })
+  try {
+    const result = await sendTestEmail(to)
+    res.json({ to, ...result, detail: String(result.detail || '').slice(0, 500) })
+  } catch (error) {
+    console.error('testEmail error:', error)
+    res.status(500).json({ message: 'Something went wrong' })
+  }
+}
+
+// GET /api/founder/email-status  (founder): which service is set up
+export const emailStatus = (req, res) => {
+  const from = process.env.EMAIL_FROM || ''
+  res.json({ service: emailService(), from: from.match(/<([^>]+)>/)?.[1] || from })
 }

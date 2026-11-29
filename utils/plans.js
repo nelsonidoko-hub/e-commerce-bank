@@ -8,6 +8,10 @@
 //                         missed payment                       (default 7)
 //   BASIC_PRODUCT_LIMIT   most products a Basic shop can have  (default 100)
 //   MAX_SHOPS_PER_MERCHANT how many shops one merchant can own (default 5)
+//   NEWSLETTER_DAILY_BASIC newsletter emails a Basic shop can send a day (default 100)
+//   NEWSLETTER_DAILY_PRO   the same for Pro                    (default 500)
+//                          Keep the total under what your email service
+//                          allows (Brevo's free plan: 300 a day for everything).
 //
 // Values are read every time they are needed, so a change on Render applies as
 // soon as the server restarts with it. A bad value (empty, negative, "abc")
@@ -20,6 +24,8 @@ const DEFAULTS = {
   GRACE_DAYS: 7,
   BASIC_PRODUCT_LIMIT: 100,
   MAX_SHOPS_PER_MERCHANT: 5,
+  NEWSLETTER_DAILY_BASIC: 100,
+  NEWSLETTER_DAILY_PRO: 500,
 }
 
 // Sensible ceilings, so a typo like 70000 trial days can't give shops away
@@ -30,6 +36,8 @@ const MAXIMUMS = {
   GRACE_DAYS: 60,
   BASIC_PRODUCT_LIMIT: 1_000_000,
   MAX_SHOPS_PER_MERCHANT: 100,
+  NEWSLETTER_DAILY_BASIC: 1_000_000,
+  NEWSLETTER_DAILY_PRO: 1_000_000,
 }
 
 const warned = new Set()
@@ -61,6 +69,7 @@ export function getPlans() {
       staffAccounts: false,
       ownTemplates: false,
       poweredBy: true,
+      newsletterDaily: envNumber('NEWSLETTER_DAILY_BASIC'),
     },
     pro: {
       id: 'pro',
@@ -71,6 +80,7 @@ export function getPlans() {
       staffAccounts: true,
       ownTemplates: true,
       poweredBy: false,
+      newsletterDaily: envNumber('NEWSLETTER_DAILY_PRO'),
     },
   }
 }

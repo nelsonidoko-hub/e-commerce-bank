@@ -36,6 +36,15 @@ const settingsSchema = new mongoose.Schema(
       tiktok: str(),
     },
 
+    // How the shop shows on Google and in shared links (Admin → Settings →
+    // Search & sharing). Empty: made from the shop's name and products.
+    seo: {
+      title: str(),
+      description: str(),
+      image: str(),
+      googleVerification: str(),
+    },
+
     shipping: {
       // Charged on every delivery order
       flatRate: { type: Number, default: 3500, min: 0 },

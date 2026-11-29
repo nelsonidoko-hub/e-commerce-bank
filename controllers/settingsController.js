@@ -1,3 +1,5 @@
+import FeatureSettings from '../models/FeatureSettings.js'
+import { publicFeatures } from '../utils/features.js'
 import { upsertSafely } from '../utils/tenant.js'
 import { cleanSections, liveSections, SectionError } from '../utils/sections.js'
 import { canManageStore } from '../utils/storeAccess.js'
@@ -28,6 +30,7 @@ const TOP_LEVEL_FIELDS = ['storeName', 'contactEmail', 'contactPhone', 'whatsapp
 const SECTION_FIELDS = {
   address: ['line1', 'city', 'state', 'country'],
   social: ['instagram', 'x', 'tiktok'],
+  seo: ['title', 'description', 'image', 'googleVerification'],
   shipping: ['flatRate', 'freeShippingThreshold'],
   tax: ['rate', 'label'],
   pickup: ['enabled', 'name', 'address', 'readyTime'],
@@ -182,7 +185,9 @@ export const getSettings = async (req, res) => {
     const preview = req.query?.preview === '1' && canManageStore(req.user, req.store)
     // Checkout needs to know whether online payment (Paystack) is set up
     const paystackReady = await resolvePaystack(req.store._id).then((r) => r.source !== 'none').catch(() => false)
-    res.json({ ...storefrontSettings(settings, { preview }), paystackReady })
+    // Newsletter and bookings: on or off, and their words (utils/features.js)
+    const features = publicFeatures(await FeatureSettings.findOne({ store: req.store._id }).lean().catch(() => null))
+    res.json({ ...storefrontSettings(settings, { preview }), paystackReady, features })
   } catch (error) {
     res.status(500).json({ message: error.message })
   }
@@ -234,6 +239,21 @@ export const updateSettings = async (req, res) => {
         }
 
         settings[section][field] = value
+      }
+    }
+
+    // Search & sharing: short enough for Google, a real picture address and
+    // only the code part of Google's verification tag
+    if (req.body.seo && typeof req.body.seo === 'object') {
+      const seo = settings.seo || {}
+      if ((seo.title || '').length > 70) return res.status(400).json({ message: 'Search title: 70 characters at most (Google cuts longer ones)' })
+      if ((seo.description || '').length > 160) return res.status(400).json({ message: 'Search description: 160 characters at most' })
+      if (seo.image && !/^https:\/\/[^\s"'<>]+$/i.test(seo.image)) return res.status(400).json({ message: 'Sharing picture: upload a picture (it must start with https://)' })
+      if (seo.googleVerification) {
+        // Accept the whole tag pasted from Google, keep only the code
+        const code = (seo.googleVerification.match(/content=["']?([A-Za-z0-9_-]{10,100})/) || [null, seo.googleVerification])[1].trim()
+        if (!/^[A-Za-z0-9_-]{10,100}$/.test(code)) return res.status(400).json({ message: 'Google verification: paste the code from Google Search Console (letters, numbers, - and _)' })
+        settings.seo.googleVerification = code
       }
     }
 
