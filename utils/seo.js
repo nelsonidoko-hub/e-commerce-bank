@@ -19,7 +19,7 @@ import { findStore } from '../middleware/storeMiddleware.js'
 // address, and Google's structured data (products with price and stock).
 // sitemapFor() and robotsFor() answer /sitemap.xml and /robots.txt.
 
-const platformName = () => process.env.PLATFORM_NAME || 'ShopBuilder'
+const platformName = () => process.env.PLATFORM_NAME || 'EhiStore'
 const platformDomain = () => (process.env.PLATFORM_DOMAIN || '').trim().toLowerCase()
 const frontend = () => (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '')
 export const platformBase = () => (platformDomain() ? `https://${platformDomain()}` : frontend())

@@ -160,7 +160,7 @@ async function sendEmail(message) {
 // The founder's "Send a test email": the real path every email takes, and
 // the answer the email service gave
 export async function sendTestEmail(to) {
-  const platform = process.env.PLATFORM_NAME || 'ShopBuilder'
+  const platform = process.env.PLATFORM_NAME || 'EhiStore'
   const result = await sendEmail({
     to,
     subject: `${platform}: test email`,
@@ -438,7 +438,7 @@ export async function notifyAdminPaymentKeysChanged({ store: shop, by, changes }
 // ---------- billing: from the platform to the merchant ----------
 // These come from the platform itself (PLATFORM_NAME), not from the shop.
 
-const platformName = () => process.env.PLATFORM_NAME || 'ShopBuilder'
+const platformName = () => process.env.PLATFORM_NAME || 'EhiStore'
 const day = (d) => new Date(d).toLocaleDateString('en-NG', { day: 'numeric', month: 'long', year: 'numeric' })
 
 export async function sendBillingEmail(store, type, extra = {}) {
