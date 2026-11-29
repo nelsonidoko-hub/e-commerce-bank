@@ -268,19 +268,50 @@ function urlset(entries) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${rows}\n</urlset>\n`
 }
 
-export async function sitemapFor({ host, slug }) {
+// The platform's /sitemap.xml is an index: its own pages (/sitemap-pages.xml)
+// plus every live shop's own sitemap, so submitting ehistore.com/sitemap.xml
+// once in Search Console covers every shop and product, new ones included.
+// part: 'pages' asks for just the platform's own pages.
+export async function sitemapFor({ host, slug, part }) {
   const site = await siteFor({ host, slug })
   if (site.store) return shopSitemap(site.store)
 
-  // The platform: its public pages and every live shop's homepage, so
-  // Google finds new shops through the platform
   const base = platformBase()
-  const entries = ['/', '/templates', '/market', '/signup'].map((p, i) => ({ loc: `${base}${p}`, priority: i === 0 ? '1.0' : '0.8' }))
   const stores = await Store.find({ isDemo: { $ne: true }, suspended: { $ne: true }, publishedAt: { $ne: null } })
     .select('slug customDomain customDomainVerified plan trialEndsAt currentPeriodEnd publishedAt suspended updatedAt')
     .lean()
-  for (const s of stores) if (findable(s)) entries.push({ loc: storeUrl(s, '/'), lastmod: day(s.updatedAt), priority: '0.6' })
-  return urlset(entries)
+  const live = stores.filter(findable)
+
+  if (part === 'pages') {
+    // Its public pages and every live shop's homepage
+    const entries = ['/', '/templates', '/market', '/signup'].map((p, i) => ({ loc: `${base}${p}`, priority: i === 0 ? '1.0' : '0.8' }))
+    for (const s of live) entries.push({ loc: storeUrl(s, '/'), lastmod: day(s.updatedAt), priority: '0.6' })
+    return urlset(entries)
+  }
+
+  const domain = platformDomain()
+  const maps = [{ loc: `${base}/sitemap-pages.xml` }]
+  for (const s of live) {
+    const url = storeUrl(s, '/sitemap.xml')
+    // A shop on its own .com is a different website to Google: its owner
+    // submits that one in their own Search Console
+    let shopHost = ''
+    try {
+      shopHost = new URL(url).hostname
+    } catch {
+      continue
+    }
+    if (!domain || !shopHost.endsWith(`.${domain}`)) continue
+    maps.push({ loc: url, lastmod: day(s.updatedAt) })
+  }
+  return sitemapIndex(maps)
+}
+
+function sitemapIndex(maps) {
+  const body = maps
+    .map((m) => `<sitemap><loc>${xmlEscape(m.loc)}</loc>${m.lastmod ? `<lastmod>${m.lastmod}</lastmod>` : ''}</sitemap>`)
+    .join('\n')
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</sitemapindex>\n`
 }
 
 async function shopSitemap(store) {

@@ -24,7 +24,7 @@ export const getSitemap = async (req, res) => {
   try {
     res.set('Content-Type', 'application/xml; charset=utf-8')
     res.set('Cache-Control', 'public, max-age=3600')
-    res.send(await sitemapFor(site(req)))
+    res.send(await sitemapFor({ ...site(req), part: req.query.part === 'pages' ? 'pages' : '' }))
   } catch (error) {
     console.error('Sitemap error:', error)
     res.status(500).send('')

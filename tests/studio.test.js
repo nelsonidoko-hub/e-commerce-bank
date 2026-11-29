@@ -738,9 +738,15 @@ await check('sitemaps: a live shop lists its real products, categories and pages
   const samples = await Product.find({ store: s.shop._id, isSample: true })
   assert.ok(samples.length > 0 && samples.every((p) => !xml.includes(String(p._id))), 'sample products stay out')
 
-  const platform = await SEO.sitemapFor({ host: 'shopsy.ng' })
+  // The platform's sitemap is an index: its own pages, plus each live shop's sitemap
+  const index = await SEO.sitemapFor({ host: 'shopsy.ng' })
+  assert.match(index, /<sitemapindex /)
+  assert.ok(index.includes('<loc>https://shopsy.ng/sitemap-pages.xml</loc>'))
+  assert.ok(index.includes(`<loc>https://${host}/sitemap.xml</loc>`), 'each live shop sitemap is in the index')
+  const platform = await SEO.sitemapFor({ host: 'shopsy.ng', part: 'pages' })
   assert.ok(platform.includes('<loc>https://shopsy.ng/</loc>') && platform.includes('https://shopsy.ng/templates'))
   assert.ok(platform.includes(`<loc>https://${host}/</loc>`), 'live shops are listed on the platform sitemap')
+  assert.ok(!index.includes('seoshop-never') && !index.includes('demo-'))
   assert.ok(!platform.includes('seoshop-never'), 'nothing invented')
   const draft = await signup('seodraft', 'Draft Shop', 'classic')
   assert.ok(!platform.includes(draft.shop.slug))
