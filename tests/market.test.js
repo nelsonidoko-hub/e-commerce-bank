@@ -179,13 +179,13 @@ await check('search, filters, sorting and pages', async () => {
   assert.deepEqual(meta.cities.map((c) => c.name).sort(), ['Abuja', 'Lagos'])
   assert.equal(meta.categories.find((c) => c.id === 'electronics').shops, 1)
 })
-await check('draft, paused, suspended and demo shops never show, even if switched on', async () => {
+await check('draft, suspended and demo shops never show (Free shops still do), even if switched on', async () => {
   await set('chidi-draft', { 'market.listed': true, 'market.category': 'shoes-bags' })
   await set('demo-fresh', { 'market.listed': true, 'market.category': 'food' })
   assert.ok(!(await market(M.marketProducts, { query: { q: 'draft shoe' } })).body.total)
   assert.equal((await settings(M.getMarketSettings, hostC, chidi.account.token)).body.reason, 'Publish your shop first.')
   await set('amaka-shoes', { trialEndsAt: new Date(now - DAY) })
-  assert.equal((await market(M.marketProducts, { query: { category: 'shoes-bags' } })).body.total, 0, 'trial ended = paused')
+  assert.equal((await market(M.marketProducts, { query: { category: 'shoes-bags' } })).body.total, 2, 'trial ended = Free, still open and listed')
   await set('amaka-shoes', { trialEndsAt: new Date(now + 2 * DAY), suspended: true })
   assert.equal((await market(M.marketProducts, { query: { category: 'shoes-bags' } })).body.total, 0)
   await set('amaka-shoes', { suspended: false })

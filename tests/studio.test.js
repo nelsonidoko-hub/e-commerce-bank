@@ -753,7 +753,7 @@ await check('sitemaps: a live shop lists its real products, categories and pages
   assert.ok(!(await SEO.sitemapFor({ host: 'shopsy.ng' })).includes('demo-'), 'demo shops are not listed')
   const paused = await signup('seopaused', 'Paused Shop', 'classic')
   await Store.updateOne({ _id: paused.shop._id }, { $set: { publishedAt: new Date(Date.now() - 30 * 86400000), trialEndsAt: new Date(Date.now() - 86400000) } })
-  assert.ok(!(await SEO.sitemapFor({ host: 'shopsy.ng' })).includes(paused.shop.slug), 'a shop whose trial ended (offline) is not listed')
+  assert.ok((await SEO.sitemapFor({ host: 'shopsy.ng' })).includes(paused.shop.slug), 'a shop whose trial ended is on Free, still open, so still listed')
 })
 await check('robots.txt: private areas closed, sitemap named; a draft shop closes everything', async () => {
   const s = await signup('seorobot', 'Robot Shop', 'classic')

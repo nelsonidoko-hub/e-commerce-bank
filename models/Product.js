@@ -23,6 +23,9 @@ const productSchema = new mongoose.Schema(
     description: { type: String, default: '' },
     // Starter product added at sign-up; removed in one click before publishing
     isSample: { type: Boolean, default: false },
+    // Over the Free plan's product limit: kept, but not shown to customers
+    // until the shop upgrades or removes other products (utils/planLimits.js)
+    hiddenByPlan: { type: Boolean, default: false },
   },
   { timestamps: true }
 )

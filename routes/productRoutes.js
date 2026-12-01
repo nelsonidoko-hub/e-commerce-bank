@@ -8,6 +8,8 @@ import {
   deleteProduct,
   searchProducts,
   getBestSellers,
+  getAllProductsForAdmin,
+  getProductForAdmin,
 } from '../controllers/productController.js'
 import { protect, admin } from '../middleware/authMiddleware.js'
 
@@ -17,6 +19,8 @@ router.get('/', getProducts)
 router.get('/search', searchProducts)
 router.get('/bestsellers', getBestSellers)
 router.get('/category/:categoryName', getProductsByCategory)
+router.get('/manage', protect, admin, getAllProductsForAdmin)
+router.get('/manage/:id', protect, admin, getProductForAdmin)
 router.get('/:id', getProductById)
 
 router.post('/', protect, admin, createProduct)

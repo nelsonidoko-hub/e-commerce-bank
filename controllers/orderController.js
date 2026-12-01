@@ -99,6 +99,8 @@ export const createOrder = async (req, res) => {
           store: req.store._id,
           _id: mongoose.isValidObjectId(item.product) ? item.product : new mongoose.Types.ObjectId(),
           sizes: { $elemMatch: { size: String(item.size ?? ''), stock: { $gte: quantity } } },
+          // not hidden by the Free plan's product limit
+          hiddenByPlan: { $ne: true },
         },
         { $inc: { 'sizes.$.stock': -quantity } },
         { returnDocument: 'after' }

@@ -4,18 +4,47 @@ import Category from '../models/Category.js'
 import { escapeRegex } from '../utils/validate.js'
 import { inStore, cleanBody } from '../utils/tenant.js'
 import { planFor } from '../utils/plans.js'
+import { SHOWN, syncProductVisibility } from '../utils/planLimits.js'
 import mongoose from 'mongoose'
 
 // A product in this shop, or null. Bad ids count as "not found", not a crash.
-function findProduct(req) {
+// shownOnly: what customers may see (not hidden by the plan's product limit)
+function findProduct(req, shownOnly = false) {
   if (!mongoose.isValidObjectId(req.params.id)) return null
-  return Product.findOne(inStore(req, { _id: req.params.id }))
+  return Product.findOne(inStore(req, { _id: req.params.id, ...(shownOnly ? SHOWN : {}) }))
 }
 
 export const getProducts = async (req, res) => {
   try {
-    const products = await Product.find(inStore(req))
+    const products = await Product.find(inStore(req, SHOWN))
     res.json(products)
+  } catch (error) {
+    res.status(500).json({ message: error.message })
+  }
+}
+
+// GET /api/products/manage  (admin): every product, including any hidden by
+// the Free plan's limit, plus the limit itself for the products page
+export const getAllProductsForAdmin = async (req, res) => {
+  try {
+    const products = await Product.find(inStore(req)).sort({ createdAt: -1 })
+    const plan = planFor(req.store)
+    res.json({
+      products,
+      plan: { id: plan.id, name: plan.name, productLimit: Number.isFinite(plan.productLimit) ? plan.productLimit : null },
+      hidden: products.filter((p) => p.hiddenByPlan).length,
+    })
+  } catch (error) {
+    res.status(500).json({ message: error.message })
+  }
+}
+
+// GET /api/products/manage/:id  (admin): one product, even a hidden one
+export const getProductForAdmin = async (req, res) => {
+  try {
+    const product = await findProduct(req)
+    if (!product) return res.status(404).json({ message: 'Product not found' })
+    res.json(product)
   } catch (error) {
     res.status(500).json({ message: error.message })
   }
@@ -23,7 +52,7 @@ export const getProducts = async (req, res) => {
 
 export const getProductById = async (req, res) => {
   try {
-    const product = await findProduct(req)
+    const product = await findProduct(req, true)
 
     if (!product) {
       return res.status(404).json({ message: 'Product not found' })
@@ -57,7 +86,7 @@ export const getProductsByCategory = async (req, res) => {
       return { category: { $regex: `^${normalized}$`, $options: 'i' } }
     })
 
-    const products = await Product.find(inStore(req, { $or: orConditions }))
+    const products = await Product.find(inStore(req, { $or: orConditions, ...SHOWN }))
     res.json(products)
   } catch (error) {
     res.status(500).json({ message: error.message })
@@ -66,7 +95,7 @@ export const getProductsByCategory = async (req, res) => {
 
 export const getBestSellers = async (req, res) => {
   try {
-    const products = await Product.find(inStore(req, { bestSeller: true }))
+    const products = await Product.find(inStore(req, { bestSeller: true, ...SHOWN }))
     res.json(products)
   } catch (error) {
     res.status(500).json({ message: error.message })
@@ -75,14 +104,17 @@ export const getBestSellers = async (req, res) => {
 
 export const createProduct = async (req, res) => {
   try {
-    // Basic shops have a product limit (BASIC_PRODUCT_LIMIT on the server)
-    const { productLimit, name: planName } = planFor(req.store)
+    // Free and Basic shops have a product limit (FREE_PRODUCT_LIMIT,
+    // BASIC_PRODUCT_LIMIT on the server)
+    const { id: planId, productLimit, name: planName } = planFor(req.store)
     if (Number.isFinite(productLimit)) {
       const count = await Product.countDocuments(inStore(req))
       if (count >= productLimit) {
+        const next = planId === 'free' ? 'Basic or Pro for more products' : 'Pro for unlimited products'
         return res.status(403).json({
-          message: `Your ${planName} plan allows up to ${productLimit} products. Upgrade to Pro for unlimited products.`,
+          message: `Your ${planName} plan allows up to ${productLimit} products. Upgrade to ${next}.`,
           code: 'PLAN_LIMIT',
+          limit: productLimit,
         })
       }
     }
@@ -128,6 +160,8 @@ export const deleteProduct = async (req, res) => {
     }
 
     await Product.deleteOne(inStore(req, { _id: product._id }))
+    // On Free, a hidden product may now fit under the limit
+    if (Number.isFinite(planFor(req.store).productLimit)) await syncProductVisibility(req.store)
 
     res.json({ message: 'Product removed' })
   } catch (error) {
@@ -149,6 +183,7 @@ export const searchProducts = async (req, res) => {
 
     const products = await Product.find(
       inStore(req, {
+        ...SHOWN,
         $or: [
           { name: { $regex: pattern, $options: 'i' } },
           { description: { $regex: pattern, $options: 'i' } },

@@ -7,6 +7,7 @@ import { cleanEmail, escapeRegex } from '../utils/validate.js'
 import { getFeatures, publicFeatures, cleanNewsletterConfig, FeatureError, nested } from '../utils/features.js'
 import { sendNewsletterConfirm, sendNewsletterEmail, loadStoreForEmail } from '../utils/email.js'
 import { runCampaign, usageToday } from '../utils/newsletterJob.js'
+import { planFor } from '../utils/plans.js'
 
 const newToken = () => crypto.randomBytes(24).toString('hex')
 const TOKEN = /^[a-f0-9]{48}$/
@@ -327,6 +328,10 @@ export const testCampaign = async (req, res) => {
 
 export const sendCampaign = async (req, res) => {
   try {
+    // Free shops can collect subscribers, but sending needs Basic or Pro
+    if (!planFor(req.store).newsletterDaily) {
+      return res.status(403).json({ message: 'Sending newsletters is part of the Basic and Pro plans. Your subscribers are kept; upgrade to send.', code: 'PLAN_LIMIT' })
+    }
     const total = await Subscriber.countDocuments(inStore(req, { status: 'subscribed' }))
     if (!total) return res.status(400).json({ message: 'You have no confirmed subscribers yet' })
     const campaign = await Campaign.findOneAndUpdate(

@@ -285,17 +285,18 @@ await check('a declined card: shop stays open in grace, owner emailed, retried o
   assert.equal(paystack.calls.length, 0)
   assert.equal((await billing.runBillingCycle(new Date(now + DAY))).failed, 1, 'tried again the next day')
 })
-await check('after the grace period: paused (visitors locked out, data kept), one email', async () => {
+await check('after the grace period: drops to Free (still open, data kept), one email', async () => {
   const end = new Date(now - 8 * DAY)
   await setStore('amaka-kitchen', { currentPeriodEnd: end })
   emails.length = 0
   await billing.runBillingCycle(new Date(now))
   await billing.runBillingCycle(new Date(now + 60 * 60 * 1000))
-  assert.equal(emails.filter((e) => /is paused/.test(e.subject)).length, 1)
-  assert.equal((await run([P.getProducts], { host: hostA })).statusCode, 403)
+  assert.equal(emails.filter((e) => /now on the Free plan/.test(e.subject)).length, 1)
+  assert.equal(storeState(await reload('amaka-kitchen'), new Date(now)).state, 'free')
+  assert.equal((await run([P.getProducts], { host: hostA })).statusCode, 200)
   assert.ok((await Product.countDocuments({ store: (await reload('amaka-kitchen'))._id })) > 0)
 })
-await check('a paused shop that pays is open again straight away', async () => {
+await check('a Free shop that pays is back on its plan straight away', async () => {
   paystack.chargeResult = 'success'
   const r = await billingCall(B.checkout, { host: hostA, token: tokA, body: { plan: 'basic' } })
   await billingCall(B.confirm, { host: hostA, token: tokA, body: { reference: r.body.reference } })
@@ -328,9 +329,76 @@ await check('trial reminders at 3 days and 1 day, once each; none if a paid mont
   await billing.runBillingCycle(new Date(now))
   assert.equal(emails.filter((e) => /trial/.test(e.subject)).length, 0)
 })
-await check('trial over without paying: paused, no grace period', async () => {
+await check('trial over without paying: Free straight away, no grace period, still open', async () => {
   await setStore('bola-gadgets', { trialEndsAt: new Date(now - 60000), currentPeriodEnd: null })
-  assert.equal(storeState(await reload('bola-gadgets'), new Date(now)).state, 'paused')
+  const st = storeState(await reload('bola-gadgets'), new Date(now))
+  assert.equal(st.state, 'free')
+  assert.equal(st.live, true)
+})
+
+// ---------- the Free plan's limits ----------
+const plansMod = await imp('utils/plans.js')
+const { syncProductVisibility } = await imp('utils/planLimits.js')
+await check('Free: newest 20 products on show, the rest hidden (not deleted); customers cannot see or buy them', async () => {
+  const s = await reload('bola-gadgets')
+  await Product.deleteMany({ store: s._id })
+  for (let i = 0; i < 25; i++) {
+    await Product.create({ store: s._id, name: `Item ${i}`, price: 1000, category: 'misc', image: 'https://x/y.jpg', sizes: [{ size: 'One', stock: 5 }], createdAt: new Date(now - (25 - i) * 60000) })
+  }
+  assert.equal(plansMod.planFor(s, new Date()).id, 'free')
+  const hidden = await syncProductVisibility(s)
+  assert.equal(hidden, 5)
+  assert.equal(await Product.countDocuments({ store: s._id }), 25)
+  forgetStore()
+  const pub = await run([P.getProducts], { host: hostB })
+  assert.equal(pub.statusCode, 200)
+  assert.equal(pub.body.length, 20)
+  const hiddenOne = await Product.findOne({ store: s._id, hiddenByPlan: true }).lean()
+  const one = await run([P.getProductById], { host: hostB, params: { id: String(hiddenOne._id) } })
+  assert.equal(one.statusCode, 404)
+})
+await check('Free: no new products past 20; the admin list still shows all 25 with the limit', async () => {
+  const r = await run([protect, admin, P.createProduct], { host: hostB, token: tokB, body: { name: 'One more', price: 1, category: 'misc', image: 'https://x/z.jpg', sizes: [{ size: 'One', stock: 1 }] } })
+  assert.equal(r.statusCode, 403)
+  assert.equal(r.body.code, 'PLAN_LIMIT')
+  const all = await run([protect, admin, P.getAllProductsForAdmin], { host: hostB, token: tokB })
+  assert.equal(all.body.products.length, 25)
+  assert.equal(all.body.hidden, 5)
+  assert.equal(all.body.plan.id, 'free')
+  assert.equal(all.body.plan.productLimit, 20)
+})
+await check('Free: deleting a product on show brings a hidden one back', async () => {
+  const s = await reload('bola-gadgets')
+  const shown = await Product.findOne({ store: s._id, hiddenByPlan: { $ne: true } }).lean()
+  await run([protect, admin, P.deleteProduct], { host: hostB, token: tokB, params: { id: String(shown._id) } })
+  assert.equal(await Product.countDocuments({ store: s._id, hiddenByPlan: true }), 4)
+})
+await check('Free: only the first five templates; a template already in use is kept', async () => {
+  const s = await reload('bola-gadgets')
+  assert.equal(plansMod.templateAllowed(s, 'classic'), true)
+  assert.equal(plansMod.templateAllowed(s, 'catalog'), true)
+  assert.equal(plansMod.templateAllowed(s, 'glow'), false)
+  assert.equal(plansMod.templateAllowed({ ...s, plan: 'basic', currentPeriodEnd: new Date(Date.now() + DAY) }, 'glow'), true)
+})
+await check('Free: publishing a locked template is refused; a free one goes through', async () => {
+  const S = await imp('controllers/settingsController.js')
+  forgetStore()
+  const d1 = await run([protect, admin, S.saveDraft], { host: hostB, token: tokB, body: { theme: { template: 'glow' } } })
+  assert.equal(d1.statusCode, 200, JSON.stringify(d1.body))
+  const p1 = await run([protect, admin, S.publishDraft], { host: hostB, token: tokB })
+  assert.equal(p1.statusCode, 403)
+  assert.equal(p1.body.code, 'PLAN_LIMIT')
+  await run([protect, admin, S.saveDraft], { host: hostB, token: tokB, body: { theme: { template: 'fresh' } } })
+  const p2 = await run([protect, admin, S.publishDraft], { host: hostB, token: tokB })
+  assert.equal(p2.statusCode, 200, JSON.stringify(p2.body))
+})
+await check('plans: Free 20, Basic 100 products; Free and nothing else shows "Built with"', () => {
+  const p = plansMod.getPlans()
+  assert.equal(p.free.productLimit, 20)
+  assert.equal(p.basic.productLimit, 100)
+  assert.equal(p.free.poweredBy, true)
+  assert.equal(p.basic.poweredBy, false)
+  assert.equal(p.pro.poweredBy, false)
 })
 
 // ---------- odds and ends ----------

@@ -7,6 +7,13 @@ import Settings from '../models/Settings.js'
 import { resolvePaystack } from '../utils/paystackConfig.js'
 import { BUILTIN_TEMPLATES, freshTemplates, isSelectableTemplate, recipeFor, sampleSetFor, studioStatus, picturesFor, samplesFor, canUseTemplate, contentFor } from '../utils/templates.js'
 import { contentForShop } from '../utils/templateContent.js'
+import { templateAllowed } from '../utils/plans.js'
+
+// A Free shop can keep the template it already has, but can only switch to
+// one of the free ones (utils/plans.js FREE_TEMPLATES)
+export const LOCKED_TEMPLATE_MESSAGE =
+  'This template is part of the Basic and Pro plans. Upgrade to use it, or pick a free one: Classic, Minimal, Bold, Fresh or Catalog.'
+const lockedSwitch = (store, next, current) => Boolean(next) && next !== current && !templateAllowed(store, next)
 import { sampleContent } from '../utils/sampleData.js'
 import Category from '../models/Category.js'
 
@@ -277,6 +284,9 @@ export const updateSettings = async (req, res) => {
       } catch (err) {
         return res.status(400).json({ message: err.message })
       }
+      if (section === 'theme' && lockedSwitch(req.store, values.template, settings.theme?.template)) {
+        return res.status(403).json({ message: LOCKED_TEMPLATE_MESSAGE, code: 'PLAN_LIMIT' })
+      }
       for (const [field, value] of Object.entries(values)) settings[section][field] = value
     }
 
@@ -370,6 +380,10 @@ export const publishDraft = async (req, res) => {
       clean = { theme: cleanTheme(design.theme), homeSections: cleanSections(design.homeSections) }
     } catch (error) {
       return res.status(400).json({ message: error.message })
+    }
+    // Trying a locked template in the draft is fine; publishing it needs a plan that has it
+    if (lockedSwitch(req.store, clean.theme.template, settings.theme?.template)) {
+      return res.status(403).json({ message: LOCKED_TEMPLATE_MESSAGE, code: 'PLAN_LIMIT' })
     }
     for (const [field, value] of Object.entries(clean.theme)) settings.theme[field] = value
     settings.homeSections = clean.homeSections

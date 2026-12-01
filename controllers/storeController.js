@@ -3,7 +3,7 @@ import Product from '../models/Product.js'
 import Category from '../models/Category.js'
 import HeroSlide from '../models/HeroSlide.js'
 import Logo from '../models/Logo.js'
-import { planFor, publicPlans, trialDays, graceDays } from '../utils/plans.js'
+import { planFor, publicPlans, trialDays, graceDays, FREE_TEMPLATES } from '../utils/plans.js'
 import { getStoreSettings } from './settingsController.js'
 import { resolvePaystack } from '../utils/paystackConfig.js'
 import { forgetStore } from '../middleware/storeMiddleware.js'
@@ -34,10 +34,16 @@ export const getStoreStatus = async (req, res) => {
 
   if (req.user && canManageStore(req.user, store)) {
     body.manage = {
-      state: access.state, // draft | trial | active | grace | paused | suspended
+      state: access.state, // draft | trial | active | grace | free | suspended
       until: access.until || null,
       plan: store.plan,
-      planDetails: { ...planFor(store), productLimit: Number.isFinite(planFor(store).productLimit) ? planFor(store).productLimit : null },
+      // the plan really in force now: 'free' once a trial or payment has run out
+      effectivePlan: planFor(store).id,
+      planDetails: {
+        ...planFor(store),
+        productLimit: Number.isFinite(planFor(store).productLimit) ? planFor(store).productLimit : null,
+        freeTemplates: planFor(store).allTemplates ? null : FREE_TEMPLATES,
+      },
       plans: publicPlans(),
       trialDays: trialDays(),
       graceDays: graceDays(),

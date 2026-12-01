@@ -3,13 +3,14 @@ import axios from 'axios'
 import Store from '../models/Store.js'
 import User from '../models/User.js'
 import BillingPayment from '../models/BillingPayment.js'
-import { getPlans, trialDays, graceDays } from './plans.js'
+import { getPlans, planFor, trialDays, graceDays } from './plans.js'
 import { storeState } from './storeAccess.js'
 import { storeUrl } from './storeUrl.js'
 import { paystackApi } from './paystackConfig.js'
 import { encrypt, decrypt, encryptionReady } from '../config/secretBox.js'
 import { forgetStore } from '../middleware/storeMiddleware.js'
 import { sendBillingEmail } from './email.js'
+import { syncProductVisibility } from './planLimits.js'
 
 // Merchants paying the platform: monthly Basic or Pro.
 //
@@ -23,7 +24,8 @@ import { sendBillingEmail } from './email.js'
 //    charged automatically a day before each month ends, at the price set on
 //    Render THAT day. Turning auto-renew off just lets the month run out.
 //  - A failed renewal is retried once a day during the grace period
-//    (GRACE_DAYS); after that the shop pauses until paid. Nothing is deleted.
+//    (GRACE_DAYS); after that the shop drops to the Free plan (still open, with
+//    Free's limits) until paid. Nothing is deleted.
 //  - Upgrade to Pro: immediate, charging only the difference for the days left.
 //    Downgrade to Basic: takes effect at the next renewal.
 //  - Every payment is first saved as "pending" with the amount WE decided, and
@@ -49,7 +51,7 @@ export function addMonth(date) {
   return d
 }
 
-const priceOf = (plan) => getPlans()[plan]?.price ?? getPlans().basic.price
+const priceOf = (plan) => (plan === 'pro' || plan === 'basic' ? getPlans()[plan].price : getPlans().basic.price)
 const newReference = (kind) => `sub_${kind}_${crypto.randomBytes(9).toString('hex')}`
 
 // When a new paid month would start: after any time already paid, and after
@@ -68,7 +70,8 @@ export const isPaidNowFor = isPaidNow
 // What a checkout for `plan` would charge, and what kind of payment it is
 export function quote(store, plan, now = new Date()) {
   const plans = getPlans()
-  if (!plans[plan]) throw new BillingError('Choose Basic or Pro')
+  // Free is never bought: it's where an unpaid shop sits
+  if (plan !== 'basic' && plan !== 'pro') throw new BillingError('Choose Basic or Pro')
 
   // Already paid up on Basic, moving to Pro: pay the difference for the days left
   if (isPaidNow(store, now) && store.plan === 'basic' && plan === 'pro') {
@@ -170,6 +173,8 @@ export async function applyPayment(reference, tx) {
   Object.assign(store.billing, update)
   await store.save()
   forgetStore(store)
+  // Products hidden on Free come back
+  await syncProductVisibility(store).catch((e) => console.error('Plan limits error:', e.message))
 
   await BillingPayment.updateOne({ _id: claimed._id }, { $set: { periodEnd: store.currentPeriodEnd } })
   sendBillingEmail(store, 'receipt', { payment: { ...claimed.toObject(), periodEnd: store.currentPeriodEnd } }).catch((e) =>
@@ -296,7 +301,17 @@ export async function runBillingCycle(now = new Date()) {
     if (await remindOnce(store, key, 'trial-ending', { daysLeft, until: store.trialEndsAt, now })) summary.reminders++
   }
 
-  // 3. Shops that have just paused (trial over, or grace over)
+  // 3. Shops that have just dropped to Free
+  summary.droppedToFree = await runPlanDrops(now)
+  return summary
+}
+
+// Shops whose trial or grace has just ended without payment move to the Free
+// plan: products over Free's limit are hidden (never deleted) and the owner
+// gets one email. Runs even when platform billing isn't set up.
+export async function runPlanDrops(now = new Date()) {
+  const t = now.getTime()
+  const graceStart = new Date(t - graceDays() * DAY)
   const recent = await Store.find({
     isDemo: { $ne: true },
     publishedAt: { $ne: null },
@@ -305,20 +320,23 @@ export async function runBillingCycle(now = new Date()) {
       { currentPeriodEnd: { $lte: graceStart, $gt: new Date(graceStart.getTime() - 3 * DAY) } },
     ],
   }).lean()
+  let dropped = 0
   for (const store of recent) {
-    if (storeState(store, now).state !== 'paused') continue
+    if (storeState(store, now).state !== 'free') continue
     const ended = store.currentPeriodEnd || store.trialEndsAt
-    if (await remindOnce(store, `paused:${new Date(ended).toISOString().slice(0, 10)}`, 'paused', { now })) summary.reminders++
+    const key = `free:${new Date(ended).toISOString().slice(0, 10)}`
+    if (store.billing?.reminders?.[key]) continue
+    const hidden = await syncProductVisibility(store, now)
+    if (await remindOnce(store, key, 'free', { now, hidden, limit: getPlans().free.productLimit })) dropped++
   }
-  return summary
+  return dropped
 }
 
 export function startBillingJob() {
-  if (!billingReady()) {
-    console.warn('Billing: PLATFORM_PAYSTACK_SECRET_KEY is not set, so subscriptions are switched off.')
-    return
-  }
-  const run = () => runBillingCycle().catch((e) => console.error('Billing job error:', e.message))
+  const run = billingReady()
+    ? () => runBillingCycle().catch((e) => console.error('Billing job error:', e.message))
+    : () => runPlanDrops().catch((e) => console.error('Plan job error:', e.message))
+  if (!billingReady()) console.warn('Billing: PLATFORM_PAYSTACK_SECRET_KEY is not set, so subscriptions are switched off. Shops still move to Free when their trial ends.')
   run()
   setInterval(run, 60 * 60 * 1000)
 }
@@ -341,6 +359,8 @@ export function billingSummary(store, now = new Date()) {
     graceDays: graceDays(),
     prices: { basic: plans.basic.price, pro: plans.pro.price },
     basicProductLimit: plans.basic.productLimit,
+    freeProductLimit: plans.free.productLimit,
+    effectivePlan: planFor(store, now).id,
     upgradeQuote: store.plan === 'basic' && isPaidNow(store, now) ? quote(store, 'pro', now).amount : null,
   }
 }

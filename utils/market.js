@@ -56,7 +56,7 @@ export function marketStatus(store, now = new Date()) {
   if (!marketPlans().includes(store.plan)) return { shown: false, reason: 'The Market Square is part of the Pro plan.', needsPro: true }
   const { state, live } = storeState(store, now)
   if (!live) {
-    const why = { draft: 'Publish your shop first.', paused: 'Your shop is paused. Pay to reopen it.', suspended: 'Your shop is suspended.' }
+    const why = { draft: 'Publish your shop first.', suspended: 'Your shop is suspended.' }
     return { shown: false, reason: why[state] || 'Your shop is not live.' }
   }
   if (!m.listed) return { shown: false, reason: 'Switched off.' }

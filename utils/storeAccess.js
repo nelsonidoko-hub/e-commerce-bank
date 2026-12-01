@@ -8,8 +8,10 @@ const DAY = 24 * 60 * 60 * 1000
 //   trial      published, inside the free trial
 //   active     paid up
 //   grace      payment missed, still live for GRACE_DAYS while reminders go out
-//   paused     trial or grace ran out; hidden until the merchant pays
-// Nothing is ever deleted when a shop pauses.
+//   free       trial or grace ran out without payment: the shop stays open on
+//              the Free plan (FREE_PRODUCT_LIMIT products shown, the first
+//              five templates). Paying moves it back to Basic or Pro.
+// Nothing is ever deleted when a shop drops to Free.
 export function storeState(store, now = new Date()) {
   if (!store) return { state: 'missing', live: false }
   if (store.suspended) return { state: 'suspended', live: false }
@@ -27,7 +29,7 @@ export function storeState(store, now = new Date()) {
     const graceUntil = paidUntil + graceDays() * DAY
     if (graceUntil > t) return { state: 'grace', live: true, until: new Date(graceUntil) }
   }
-  return { state: 'paused', live: false }
+  return { state: 'free', live: true }
 }
 
 // Can this user run this shop's admin? The owner, or listed staff while the

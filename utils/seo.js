@@ -78,14 +78,18 @@ function platformMeta(p) {
     description: meta.description,
     url: `${base}${known ? p : '/'}`,
     image: '',
+    // The bag logo: shown by Google beside results, and in browser tabs
+    icon: `${base}/platform-icon.svg`,
     siteName: name,
     type: 'website',
     noindex: PLATFORM_PRIVATE.test(p) || !known,
     jsonLd:
       p === '/'
         ? [
-            { '@context': 'https://schema.org', '@type': 'Organization', name, url: base },
-            { '@context': 'https://schema.org', '@type': 'WebSite', name, url: base },
+            // Tells Google the exact name to show ("EhiStore", not "ehistore")
+            // and the logo to use for the brand
+            { '@context': 'https://schema.org', '@type': 'Organization', name, url: base, logo: `${base}/platform-icon.svg` },
+            { '@context': 'https://schema.org', '@type': 'WebSite', name, alternateName: [platformDomain() || name].filter(Boolean), url: base },
           ]
         : [],
   }
@@ -115,6 +119,8 @@ async function shopMeta(store, p) {
     siteName: name,
     type: 'website',
     image: shopImage,
+    // The shop's logo beside its Google results (none: the default icon)
+    icon: logoUrl || '',
     verification: seo.googleVerification || '',
     // Not live (draft, paused, suspended), demos and private pages stay out of search
     noindex: !findable(store) || PRIVATE.test(p),
@@ -153,7 +159,7 @@ async function shopMeta(store, p) {
   // A product
   const product = p.match(/^\/product\/([a-f0-9]{24})$/i)
   if (product) {
-    const item = await Product.findOne({ _id: product[1], store: store._id }).lean()
+    const item = await Product.findOne({ _id: product[1], store: store._id, hiddenByPlan: { $ne: true } }).lean()
     if (!item) return { ...base, title: `Not found | ${name}`, description: homeDescription, url: url(p), noindex: true }
     const inStock = (item.sizes || []).some((s) => s.stock > 0)
     const image = shareable(item.image) || shopImage
@@ -318,7 +324,7 @@ async function shopSitemap(store) {
   if (!findable(store)) return urlset([])
   const url = (p) => storeUrl(store, p)
   const [products, categories, pages, features] = await Promise.all([
-    Product.find({ store: store._id, isSample: { $ne: true } }).select('_id updatedAt').sort({ updatedAt: -1 }).limit(45000).lean(),
+    Product.find({ store: store._id, isSample: { $ne: true }, hiddenByPlan: { $ne: true } }).select('_id updatedAt').sort({ updatedAt: -1 }).limit(45000).lean(),
     Category.find({ store: store._id }).select('name updatedAt').lean(),
     Page.find({ store: store._id, published: true }).select('slug updatedAt').lean(),
     FeatureSettings.findOne({ store: store._id }).select('bookings updatedAt').lean(),

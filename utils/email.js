@@ -466,8 +466,9 @@ export async function sendBillingEmail(store, type, extra = {}) {
     },
     'trial-ending': () => ({
       subject: `Your free trial ends in ${extra.daysLeft} day${extra.daysLeft === 1 ? '' : 's'}`,
-      heading: 'Keep your shop open',
-      body: `<p>The free trial for ${shop} ends on <b>${day(extra.until)}</b>. Choose a plan to keep it open for your customers.</p>${button('Choose a plan')}`,
+      heading: 'Keep all your features',
+      body: `<p>The free trial for ${shop} ends on <b>${day(extra.until)}</b>. After that your shop stays open on the Free plan, which shows up to 20 products and the free templates.</p>
+        <p>Choose Basic or Pro to keep everything you have now.</p>${button('Choose a plan')}`,
     }),
     'payment-failed': () => ({
       subject: `Payment failed for ${store.name}`,
@@ -475,11 +476,12 @@ export async function sendBillingEmail(store, type, extra = {}) {
       body: `<p>We tried to charge your card for ${shop} but the payment didn't go through.</p>
         <p>Your shop stays open${extra.until ? ` until <b>${day(extra.until)}</b>` : ''}. We'll try again tomorrow, or you can pay now with any card.</p>${button('Pay now')}`,
     }),
-    paused: () => ({
-      subject: `${store.name} is paused`,
-      heading: 'Your shop is paused',
-      body: `<p>${shop} is hidden from customers because the plan has ended. Nothing has been deleted: your products, orders and design are all safe.</p>
-        <p>Pay for a plan and it opens again straight away.</p>${button('Reopen my shop')}`,
+    free: () => ({
+      subject: `${store.name} is now on the Free plan`,
+      heading: 'Your shop is on the Free plan',
+      body: `<p>${shop} is still open and taking orders, now on the Free plan.</p>
+        ${extra.hidden ? `<p><b>${extra.hidden}</b> product${extra.hidden === 1 ? ' is' : 's are'} hidden from customers because Free shows up to ${esc(String(extra.limit ?? 20))}. Nothing has been deleted.</p>` : ''}
+        <p>Choose Basic or Pro to show all your products and use every template.</p>${button('Choose a plan')}`,
     }),
   }
   const m = messages[type]?.()

@@ -86,8 +86,8 @@ export const marketProducts = async (req, res) => {
     }
 
     const [total, products] = await Promise.all([
-      Product.countDocuments({ store: inShops, ...filter }),
-      Product.find({ store: inShops, ...filter }).sort(sort).skip((page - 1) * PAGE).limit(PAGE).select('name price oldPrice onSale image sizes store createdAt').lean(),
+      Product.countDocuments({ store: inShops, hiddenByPlan: { $ne: true }, ...filter }),
+      Product.find({ store: inShops, hiddenByPlan: { $ne: true }, ...filter }).sort(sort).skip((page - 1) * PAGE).limit(PAGE).select('name price oldPrice onSale image sizes store createdAt').lean(),
     ])
     res.json({
       products: products.map((p) => card(p, byId.get(String(p.store)))),
@@ -105,7 +105,7 @@ async function listedProduct(productId) {
   if (!mongoose.isValidObjectId(productId)) return null
   const stores = await listedStores()
   if (!stores.length) return null
-  const product = await Product.findOne({ _id: productId, store: { $in: stores.map((s) => s._id) }, isSample: { $ne: true } })
+  const product = await Product.findOne({ _id: productId, store: { $in: stores.map((s) => s._id) }, isSample: { $ne: true }, hiddenByPlan: { $ne: true } })
     .select('name store')
     .lean()
   if (!product) return null

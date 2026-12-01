@@ -163,7 +163,7 @@ export const overview = async (req, res) => {
     const stores = await Store.find({ isDemo: { $ne: true } }).lean()
     const owners = await ownersOf(stores)
 
-    const states = { draft: 0, trial: 0, active: 0, grace: 0, paused: 0, suspended: 0 }
+    const states = { draft: 0, trial: 0, active: 0, grace: 0, free: 0, suspended: 0 }
     let mrr = 0
     const trialsEnding = []
     const overdue = []

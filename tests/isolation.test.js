@@ -434,14 +434,14 @@ await check('...but its owner can sign in and preview it', async () => {
   // another merchant can't preview it
   assert.equal((await run([P.getProducts], as(adminA, hostC))).statusCode, 403)
 })
-await check('shop states: trial, active, grace, paused, suspended', () => {
+await check('shop states: trial, active, grace, free, suspended', () => {
   const t = new Date('2026-12-01T00:00:00Z')
   const d = (n) => new Date(t.getTime() + n * DAY)
   assert.equal(storeState({ publishedAt: d(-1), trialEndsAt: d(6) }, t).state, 'trial')
-  assert.equal(storeState({ publishedAt: d(-9), trialEndsAt: d(-2) }, t).state, 'paused') // trial ended, never paid: no grace
+  assert.equal(storeState({ publishedAt: d(-9), trialEndsAt: d(-2) }, t).state, 'free') // trial ended, never paid: no grace
   assert.equal(storeState({ publishedAt: d(-40), currentPeriodEnd: d(5) }, t).state, 'active')
   assert.equal(storeState({ publishedAt: d(-40), currentPeriodEnd: d(-3) }, t).state, 'grace')
-  assert.equal(storeState({ publishedAt: d(-40), currentPeriodEnd: d(-8) }, t).state, 'paused')
+  assert.equal(storeState({ publishedAt: d(-40), currentPeriodEnd: d(-8) }, t).state, 'free')
   assert.equal(storeState({ publishedAt: d(-40), currentPeriodEnd: d(5), suspended: true }, t).state, 'suspended')
   assert.equal(storeState({}, t).state, 'draft')
 })
@@ -466,7 +466,7 @@ await check('prices, trial and grace come from Render env, with safe fallbacks',
   assert.equal(envNumber('GRACE_DAYS'), 7)
   process.env.GRACE_DAYS = '3'
   const t = new Date('2026-12-01T00:00:00Z')
-  assert.equal(storeState({ publishedAt: t, currentPeriodEnd: new Date(t.getTime() - 4 * DAY) }, t).state, 'paused')
+  assert.equal(storeState({ publishedAt: t, currentPeriodEnd: new Date(t.getTime() - 4 * DAY) }, t).state, 'free')
   for (const k of ['PLAN_BASIC_PRICE', 'PLAN_PRO_PRICE', 'TRIAL_DAYS']) delete process.env[k]
   process.env.GRACE_DAYS = '7'
 })

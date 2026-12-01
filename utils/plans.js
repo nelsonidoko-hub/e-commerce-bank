@@ -7,6 +7,7 @@
 //   GRACE_DAYS            days a shop stays live after a
 //                         missed payment                       (default 7)
 //   BASIC_PRODUCT_LIMIT   most products a Basic shop can have  (default 100)
+//   FREE_PRODUCT_LIMIT    most products a Free shop can show   (default 20)
 //   MAX_SHOPS_PER_MERCHANT how many shops one merchant can own (default 5)
 //   NEWSLETTER_DAILY_BASIC newsletter emails a Basic shop can send a day (default 100)
 //   NEWSLETTER_DAILY_PRO   the same for Pro                    (default 500)
@@ -23,6 +24,7 @@ const DEFAULTS = {
   TRIAL_DAYS: 7,
   GRACE_DAYS: 7,
   BASIC_PRODUCT_LIMIT: 100,
+  FREE_PRODUCT_LIMIT: 20,
   MAX_SHOPS_PER_MERCHANT: 5,
   NEWSLETTER_DAILY_BASIC: 100,
   NEWSLETTER_DAILY_PRO: 500,
@@ -35,6 +37,7 @@ const MAXIMUMS = {
   TRIAL_DAYS: 90,
   GRACE_DAYS: 60,
   BASIC_PRODUCT_LIMIT: 1_000_000,
+  FREE_PRODUCT_LIMIT: 1_000_000,
   MAX_SHOPS_PER_MERCHANT: 100,
   NEWSLETTER_DAILY_BASIC: 1_000_000,
   NEWSLETTER_DAILY_PRO: 1_000_000,
@@ -58,8 +61,24 @@ export function envNumber(name) {
   return value
 }
 
+// The templates a Free shop can publish: the first five built-in ones.
+// Every other template (built-in or from the Template Studio) needs Basic or Pro.
+export const FREE_TEMPLATES = ['classic', 'minimal', 'bold', 'fresh', 'catalog']
+
 export function getPlans() {
   return {
+    free: {
+      id: 'free',
+      name: 'Free',
+      price: 0,
+      productLimit: envNumber('FREE_PRODUCT_LIMIT'),
+      customDomain: false,
+      staffAccounts: false,
+      ownTemplates: false,
+      allTemplates: false,
+      poweredBy: true,
+      newsletterDaily: 0,
+    },
     basic: {
       id: 'basic',
       name: 'Basic',
@@ -68,7 +87,8 @@ export function getPlans() {
       customDomain: false,
       staffAccounts: false,
       ownTemplates: false,
-      poweredBy: true,
+      allTemplates: true,
+      poweredBy: false,
       newsletterDaily: envNumber('NEWSLETTER_DAILY_BASIC'),
     },
     pro: {
@@ -79,6 +99,7 @@ export function getPlans() {
       customDomain: true,
       staffAccounts: true,
       ownTemplates: true,
+      allTemplates: true,
       poweredBy: false,
       newsletterDaily: envNumber('NEWSLETTER_DAILY_PRO'),
     },
@@ -88,15 +109,38 @@ export function getPlans() {
 export const trialDays = () => envNumber('TRIAL_DAYS')
 export const graceDays = () => envNumber('GRACE_DAYS')
 
-export function planFor(store) {
-  const plans = getPlans()
-  return plans[store?.plan] || plans.basic
+const DAY = 24 * 60 * 60 * 1000
+
+// The plan a shop is really on right now. store.plan is the plan the merchant
+// chose (Basic or Pro); it only applies while it's paid for (or in the grace
+// days after a missed payment), during the free trial, or before the shop is
+// first published. Otherwise the shop is on Free: still open and selling,
+// with Free's limits. Demo shops always get everything.
+export function effectivePlanId(store, now = new Date()) {
+  const chosen = store?.plan === 'pro' ? 'pro' : 'basic'
+  if (!store) return chosen
+  if (store.isDemo) return 'pro'
+  if (!store.publishedAt) return chosen
+  const t = now.getTime()
+  const paidUntil = store.currentPeriodEnd ? new Date(store.currentPeriodEnd).getTime() : 0
+  const trialUntil = store.trialEndsAt ? new Date(store.trialEndsAt).getTime() : 0
+  if (paidUntil && paidUntil + graceDays() * DAY > t) return chosen
+  if (trialUntil > t) return chosen
+  return 'free'
 }
+
+export function planFor(store, now = new Date()) {
+  return getPlans()[effectivePlanId(store, now)]
+}
+
+// Can this shop publish (or switch to) this template on its current plan?
+export const templateAllowed = (store, template) => planFor(store).allTemplates || FREE_TEMPLATES.includes(template)
 
 // For sending to the browser (Infinity doesn't survive JSON)
 export function publicPlans() {
   return Object.values(getPlans()).map((p) => ({
     ...p,
+    freeTemplates: p.allTemplates ? null : FREE_TEMPLATES,
     productLimit: Number.isFinite(p.productLimit) ? p.productLimit : null,
   }))
 }
