@@ -68,6 +68,7 @@ function platformMeta(p) {
     '/templates': { title: `Shop templates | ${name}`, description: `Pick a design made for your kind of business: fashion, food, beauty, gadgets, furniture and more. Every template is yours to change.` },
     '/market': { title: `Market Square: shop Nigerian online stores | ${name}`, description: `Discover products from independent Nigerian shops in one place: fashion, food, beauty, gadgets and more.` },
     '/signup': { title: `Start your shop free | ${name}`, description: `Open your online shop today. Free trial, no card needed.` },
+    '/support': { title: `Support | ${name}`, description: `Get help with your ${name} shop: chat on WhatsApp, email us, or send a message. Answers to common questions on payments, plans and domains.` },
     '/terms': { title: `Terms | ${name}`, description: `The terms for using ${name}.` },
     '/acceptable-use': { title: `Acceptable use | ${name}`, description: `What can and can't be sold on ${name}.` },
   }
@@ -290,7 +291,7 @@ export async function sitemapFor({ host, slug, part }) {
 
   if (part === 'pages') {
     // Its public pages and every live shop's homepage
-    const entries = ['/', '/templates', '/market', '/signup'].map((p, i) => ({ loc: `${base}${p}`, priority: i === 0 ? '1.0' : '0.8' }))
+    const entries = ['/', '/templates', '/market', '/signup', '/support'].map((p, i) => ({ loc: `${base}${p}`, priority: i === 0 ? '1.0' : '0.8' }))
     for (const s of live) entries.push({ loc: storeUrl(s, '/'), lastmod: day(s.updatedAt), priority: '0.6' })
     return urlset(entries)
   }

@@ -668,3 +668,48 @@ export async function notifyAdminNewBooking(booking) {
     ),
   })
 }
+
+// ---------------- support messages (the Support page on the main site) ----------------
+
+// Where support messages go: SUPPORT_INBOX, else SUPPORT_EMAIL, else the
+// address emails are sent from
+export function supportInbox() {
+  const raw = process.env.SUPPORT_INBOX || process.env.SUPPORT_EMAIL || process.env.EMAIL_FROM || ''
+  const match = raw.match(/[^\s<>"]+@[^\s<>"]+/)
+  return match ? match[0] : ''
+}
+
+export async function sendSupportMessage({ name, email, topic, shop, message }) {
+  const to = supportInbox()
+  const platform = platformName()
+  const lines = esc(message).replace(/\n/g, '<br>')
+  const result = await sendEmail({
+    to,
+    replyTo: email,
+    storeName: platform,
+    subject: `[Support] ${topic}: ${name}`,
+    html: layout(
+      `Support: ${topic}`,
+      `<p><b>From:</b> ${esc(name)} &lt;${esc(email)}&gt;</p>
+       ${shop ? `<p><b>Shop:</b> ${esc(shop)}</p>` : ''}
+       <p style="padding:12px;background:#f5f5f7;border-radius:8px">${lines}</p>
+       <p style="color:#888;font-size:13px">Reply to this email to answer them directly.</p>`,
+      platform
+    ),
+  })
+  if (result.ok) {
+    // a copy for the sender, so they know it arrived
+    await sendEmail({
+      to: email,
+      storeName: platform,
+      subject: `We got your message: ${topic}`,
+      html: layout(
+        'Thanks, we got your message',
+        `<p>Hi ${esc(name)}, thanks for reaching out to ${esc(platform)}. We'll reply to this email address.</p>
+         <p style="padding:12px;background:#f5f5f7;border-radius:8px">${lines}</p>`,
+        platform
+      ),
+    }).catch(() => {})
+  }
+  return result
+}

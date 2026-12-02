@@ -1,4 +1,5 @@
 import express from 'express'
+import { supportInfo, contactSupport } from '../controllers/supportController.js'
 import {
   getPlans,
   getDemos,
@@ -14,12 +15,14 @@ import {
   forgotPassword,
   resetPassword,
 } from '../controllers/platformController.js'
-import { loginLimiter, slugCheckLimiter, shopCreateLimiter, passwordResetLimiter } from '../middleware/rateLimiters.js'
+import { loginLimiter, slugCheckLimiter, shopCreateLimiter, passwordResetLimiter, supportLimiter } from '../middleware/rateLimiters.js'
 
 // The platform's own site. Mounted in app.js BEFORE the shop lookup.
 const router = express.Router()
 
 router.get('/plans', getPlans)
+router.get('/support', supportInfo)
+router.post('/support', supportLimiter, contactSupport)
 router.get('/demos', getDemos)
 router.get('/templates', getStudioGallery)
 router.get('/slug-check', slugCheckLimiter, slugCheck)

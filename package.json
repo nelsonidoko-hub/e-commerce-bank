@@ -20,7 +20,8 @@
     "test:studio": "node tests/studio.test.js",
     "test:manualpay": "node tests/manualpay.test.js",
     "test:email": "node tests/email.test.js",
-    "test:features": "node tests/features.test.js"
+    "test:features": "node tests/features.test.js",
+    "test:support": "node tests/support.test.js"
   },
   "keywords": [],
   "author": "",

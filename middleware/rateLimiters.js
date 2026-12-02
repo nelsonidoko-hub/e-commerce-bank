@@ -66,3 +66,6 @@ export const marketReportLimiter = makeLimiter(60, 10, 'Too many reports from he
 // Newsletter sign-ups and booking: enough for real customers, not for scripts
 export const newsletterLimiter = makeLimiter(60, 10, 'Too many sign-ups from here. Please try again later.')
 export const bookingLimiter = makeLimiter(60, 15, 'Too many bookings from here. Please try again later.')
+
+// The Support page's contact form
+export const supportLimiter = makeLimiter(60, 5, 'Too many messages from here. Please try again later, or reach us on WhatsApp.')
