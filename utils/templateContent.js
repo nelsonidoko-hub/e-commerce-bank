@@ -35,6 +35,11 @@ const story = (id, heading, text, buttonLabel, buttonLink = '/about', imageSide 
 const quotes = (id, title, items) => ({ id: sid(id), type: 'testimonials', enabled: true, data: { title, items: items.map(([quote, name]) => ({ quote, name })) } })
 const whatsapp = (id, heading, text, buttonLabel = 'Chat on WhatsApp') => ({ id: sid(id), type: 'whatsapp', enabled: true, data: { heading, text, buttonLabel } })
 const HERO = { id: 'hero', type: 'hero', enabled: true, data: {} }
+const highlights = (id, items) => ({ id: sid(id), type: 'highlights', enabled: true, data: { items: items.map(([name, text]) => ({ name, text })) } })
+const services = (id, title, text, items) => ({ id: sid(id), type: 'services', enabled: true, data: { title, text, items: items.map(([name, itemText]) => ({ image: '', name, text: itemText })) } })
+const steps = (id, title, items) => ({ id: sid(id), type: 'steps', enabled: true, data: { title, items: items.map(([name, text]) => ({ name, text })) } })
+const gallery = (id, title, captions) => ({ id: sid(id), type: 'gallery', enabled: true, data: { title, items: captions.map((caption) => ({ image: '', caption })) } })
+const quote = (id, heading, text, options, buttonLabel = 'Send on WhatsApp') => ({ id: sid(id), type: 'quote', enabled: true, data: { heading, text, options, buttonLabel } })
 
 export const BUILTIN_CONTENT = {
   classic: {
@@ -196,6 +201,40 @@ export const BUILTIN_CONTENT = {
       products('all', 'Latest pairs', 'newest', { count: 9 }),
       fromCategory('running', 'Running', 'running', { layout: 'carousel' }),
       whatsapp('chat', 'Not sure about your size?', 'Message us and we will help you pick the right fit.'),
+    ],
+  },
+  // The Services homepage (frontend packs/services): a full banner, the
+  // highlights strip, services, packages (the first product row), steps,
+  // gallery and the quote form
+  services: {
+    hero: { heading: 'Clean, reliable power. Day and night.', text: 'We design, install and maintain solar and electrical systems for homes and businesses.', buttonLabel: 'See our packages', buttonLink: '/category/packages' },
+    homeSections: [
+      HERO,
+      highlights('promises', [
+        ['Free site inspection', 'Before any quote'],
+        ['Labour included', 'With accessories, in every package'],
+        ['Free delivery', 'Nationwide'],
+        ['After-care', 'Maintenance when you need it'],
+      ]),
+      services('services', 'One team for every part of your power', 'From a single home to an estate, we handle the design, the installation and the upkeep.', [
+        ['Solar and inverters', 'Complete systems sized for your load, installed and tested.'],
+        ['Transformers', 'Installation and maintenance for estates, offices and sites.'],
+        ['Electrical wiring', 'Safe, tidy wiring for new buildings and renovations.'],
+        ['Maintenance', 'General electrical maintenance and after-care.'],
+      ]),
+      fromCategory('packages', 'Complete solar packages', 'packages', { subtitle: 'Equipment, labour, accessories and free delivery in one price.', count: 3 }),
+      steps('process', 'From inspection to power in four steps', [
+        ['Free site inspection', 'We visit and check your load and what you need to power.'],
+        ['One clear quote', 'Equipment, labour and accessories, listed in one price.'],
+        ['Installation', 'Our team installs, tests and shows you how it all works.'],
+        ['After-care', 'Maintenance and support whenever you need us.'],
+      ]),
+      gallery('work', 'Our recent work', ['Rooftop solar', 'Inverter installation', 'Lithium battery bank', 'Solar street lights', 'Transformer service', 'Electrical wiring']),
+      quotes('reviews', 'What our clients say', [
+        ['Since the installation we have had light every night. Clean, tidy work.', 'Mrs Okafor, Gwarinpa'],
+        ['They explained everything and finished in one day.', 'Ibrahim, Wuse 2'],
+      ]),
+      quote('quote', 'Tell us what you want to power', "Send your details and we'll call you to arrange a free site inspection.", 'Solar installation, Solar package, Transformer installation or maintenance, Electrical wiring, General maintenance'),
     ],
   },
 }

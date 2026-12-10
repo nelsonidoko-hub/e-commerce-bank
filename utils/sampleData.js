@@ -41,6 +41,7 @@ export const PICTURE_ICONS = [
   [/kettle|tea/i, '☕'],
   [/blender/i, '🥤'],
   [/fan\b/i, '🌀'],
+  [/street light/i, '☀️'],
   [/bulb|lamp|light/i, '💡'],
   [/towel/i, '🛁'],
   [/storage|container/i, '🥡'],
@@ -51,6 +52,8 @@ export const PICTURE_ICONS = [
   [/lotion|cream|serum|butter|soap|oil|cleanser/i, '🧴'],
   [/earbud|headphone|earphone/i, '🎧'],
   [/speaker/i, '🔊'],
+  [/solar|inverter|panel|kva/i, '☀️'],
+  [/transformer|wiring|electrical/i, '⚡'],
   [/power bank|battery/i, '🔋'],
   [/watch/i, '⌚'],
   [/phone|case/i, '📱'],
@@ -233,6 +236,21 @@ SETS.bloom = {
     ['Nova Horizon', 58000, 'lifestyle', shoeSizes(), 'High-top in suede and mesh.'],
     ['Pulse React', 52000, 'running', shoeSizes(), 'Springy cushioning for training and the gym.', { bestSeller: true }],
     ['Core Street Retro', 44000, 'retro', shoeSizes(), 'Old-school basketball style, built to last.'],
+  ],
+}
+
+// Services (solar and electrical installers): packages people request or pay for
+SETS.services = {
+  colours: ['#dbe4ff', '#0b1340'],
+  categories: [['packages', 'Solar packages'], ['equipment', 'Equipment']],
+  row: 'packages',
+  products: [
+    ['3.2kVA Solar Package', 1675000, 'packages', one(5), '5 × 460W solar panels, 2 × 12V tubular batteries and a 3.2kVA inverter. Labour, accessories and delivery included.', { bestSeller: true, onSale: true, oldPrice: 2175000 }],
+    ['4kVA Lithium Solar Package', 2390000, 'packages', one(5), '5 × 460W solar panels, a 5kWh lithium battery and a 4kVA inverter. Labour, accessories and delivery included.', { bestSeller: true, onSale: true, oldPrice: 2790000 }],
+    ['6kVA Lithium Solar Package', 3950000, 'packages', one(3), '8 × 550W solar panels, a 10kWh lithium battery and a 6kVA hybrid inverter. Labour, accessories and delivery included.'],
+    ['460W Solar Panel', 145000, 'equipment', one(20), 'Monocrystalline panel with a 25-year performance warranty.'],
+    ['5kWh Lithium Battery', 1150000, 'equipment', one(6), 'Long-life LiFePO4 battery for homes and offices.'],
+    ['Solar Street Light', 85000, 'equipment', one(10), 'All-in-one light that charges by day and switches on at dusk.'],
   ],
 }
 

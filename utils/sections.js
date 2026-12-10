@@ -58,6 +58,20 @@ export const SECTION_TYPES = {
   newsletter: { label: 'Newsletter signup', fields: { heading: text(120), text: text(300), buttonLabel: text(40) } },
   // The shop's bookable services, each with a button to book (Admin → Bookings)
   booking: { label: 'Bookings', fields: { title: text(120), text: text(300), buttonLabel: text(40) } },
+  // For service businesses (the Services template), usable in any template
+  services: {
+    label: 'Our services',
+    fields: { title: text(120), text: text(300), items: { kind: 'list', max: 8, of: { image: IMAGE, name: text(80), text: text(300) } } },
+  },
+  highlights: { label: 'Highlights strip', fields: { items: { kind: 'list', max: 4, of: { name: text(60), text: text(120) } } } },
+  steps: { label: 'How it works', fields: { title: text(120), items: { kind: 'list', max: 6, of: { name: text(80), text: text(300) } } } },
+  gallery: { label: 'Photo gallery', fields: { title: text(120), items: { kind: 'list', max: 12, of: { image: IMAGE, caption: text(80) } } } },
+  // A request form that opens WhatsApp with the visitor's details typed in
+  // (WhatsApp number from Admin → Settings). Nothing is stored.
+  quote: {
+    label: 'Quote request',
+    fields: { heading: text(120), text: text(300), options: text(600), buttonLabel: text(40) },
+  },
 }
 
 export class SectionError extends Error {}

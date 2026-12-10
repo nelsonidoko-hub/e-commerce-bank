@@ -35,6 +35,7 @@ const NAMES = {
   atelier: 'Atelier Demo',
   furnish: 'Furnish Home Demo',
   bloom: 'Bloom Sneakers Demo',
+  services: 'Services Demo',
 }
 
 // (Re)builds one template's demo shop, demo-<template>, from scratch

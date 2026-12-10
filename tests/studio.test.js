@@ -241,7 +241,7 @@ await check('seed-demos also rebuilds demos for published Studio templates', asy
   await studio(SC.setStudioStatus, founderTok, { params: { id: luxeId }, body: { status: 'published' } })
   const made = await seedDemos({ email: 'founder@shopsy.ng', password: '', log: () => {} })
   assert.ok(made.some((s) => s.slug === 'demo-luxe'))
-  assert.equal(made.length, 13, 'the 12 built-ins (with Furnish and Bloom) and the published Studio template')
+  assert.equal(made.length, 14, 'the 13 built-ins (with Furnish, Bloom and Services) and the published Studio template')
   assert.ok(made.some((s) => s.slug === 'demo-furnish') && made.some((s) => s.slug === 'demo-bloom'))
 })
 

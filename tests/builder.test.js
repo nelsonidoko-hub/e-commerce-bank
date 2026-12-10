@@ -118,6 +118,21 @@ await check('limits: unknown type, one slideshow, max sections, text length, tes
   assert.throws(() => cleanSections([section('testimonials', { items: Array(7).fill({ quote: 'q', name: 'n' }) })]), /6 items/)
   assert.throws(() => cleanSections('nope'))
 })
+await check('service sections: services, highlights, steps, gallery and quote form', () => {
+  const out = cleanSections([
+    section('services', { title: 'What we do', items: [{ image: 'https://res.cloudinary.com/x/s.jpg', name: 'Solar', text: 'Installed', evil: 1 }] }),
+    section('highlights', { items: [{ name: 'Free inspection', text: 'Before any quote' }] }),
+    section('steps', { title: 'How it works', items: [{ name: 'Visit', text: 'We check your load' }] }),
+    section('gallery', { title: 'Our work', items: [{ image: 'https://res.cloudinary.com/x/g.jpg', caption: 'Rooftop' }] }),
+    section('quote', { heading: 'Get a quote', options: 'Solar, Wiring', buttonLabel: 'Send' }),
+  ])
+  assert.deepEqual(out.map((s) => s.type), ['services', 'highlights', 'steps', 'gallery', 'quote'])
+  assert.equal(out[0].data.items[0].evil, undefined)
+  assert.equal(out[3].data.items[0].caption, 'Rooftop')
+  assert.throws(() => cleanSections([section('gallery', { items: [{ image: 'javascript:alert(1)' }] })]), /picture/)
+  assert.throws(() => cleanSections([section('highlights', { items: Array(5).fill({ name: 'a' }) })]), /4 items/)
+  assert.throws(() => cleanSections([section('services', { items: Array(9).fill({ name: 'a' }) })]), /8 items/)
+})
 await check("shops from before the builder keep their homepage, in the same order", () => {
   const legacy = sectionsFromLegacy({ homeArrivals: { enabled: true, title: 'New In', count: 4 }, homeBestSellers: { enabled: false }, homeCategoryRow: { enabled: true, category: '' }, homeBanner: { enabled: true, heading: 'Big sale' }, homeFeatured: { enabled: true } })
   assert.deepEqual(legacy.map((s) => s.type), ['hero', 'products', 'products', 'banner', 'products', 'featured'])
