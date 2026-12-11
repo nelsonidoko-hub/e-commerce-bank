@@ -57,6 +57,9 @@ const storeSchema = new mongoose.Schema(
       cardLast4: { type: String, default: '' },
       cardBrand: { type: String, default: '' },
       email: { type: String, default: '' },
+      // what the merchant pays the platform in: naira, or dollars for
+      // merchants abroad (set by their last successful payment)
+      currency: { type: String, enum: ['NGN', 'USD'], default: 'NGN' },
       // a downgrade waiting for the next renewal
       nextPlan: { type: String, enum: ['basic', 'pro', null], default: null },
       lastAttemptAt: { type: Date, default: null },

@@ -11,6 +11,8 @@ import { HOLD_MINUTES } from '../utils/expireOrders.js'
 import { getStoreSettings } from './settingsController.js'
 import { applyDiscount } from '../utils/discounts.js'
 import { getOpenStatus } from '../utils/openingHours.js'
+import { currencyOf, roundMoney } from '../utils/money.js'
+import { hasBankDetails, payApps } from '../utils/transferDetails.js'
 
 const STATUSES = ['pending', 'paid', 'processing', 'shipped', 'delivered', 'cancelled']
 const NOTIFY = ['processing', 'shipped', 'delivered', 'cancelled']
@@ -23,6 +25,10 @@ export function orderPrefix(store) {
   const letters = String(store.slug || '').replace(/[^a-z0-9]/g, '').slice(0, 3).toUpperCase()
   return letters || 'ORD'
 }
+
+// Countries are typed or picked by name; "Nigeria" and " nigeria " are the same
+const sameCountry = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase()
+const isAbroad = (country, home) => Boolean(country) && !sameCountry(country, home)
 
 async function nextOrderNumber(store) {
   const counter = await Counter.findOneAndUpdate(
@@ -56,10 +62,14 @@ export const createOrder = async (req, res) => {
       return res.status(400).json({ message: 'Store pickup is not available right now' })
     }
 
-    // How they'll pay: Paystack, or bank transfer / on delivery if the shop offers it
-    const paymentMethod = ['transfer', 'delivery'].includes(req.body.paymentMethod) ? req.body.paymentMethod : 'paystack'
+    // How they'll pay: by card online (with the shop's provider, Paystack or
+    // Stripe), or bank transfer / on delivery if the shop offers it
+    const online = settings.onlinePayments === 'stripe' ? 'stripe' : 'paystack'
+    const paymentMethod = ['transfer', 'delivery'].includes(req.body.paymentMethod) ? req.body.paymentMethod : online
+    const currency = currencyOf(settings.currency)
     const bt = settings.bankTransfer || {}
-    if (paymentMethod === 'transfer' && !(bt.enabled && bt.bankName && bt.accountNumber && bt.accountName)) {
+    // Bank details, or Zelle / Venmo / Cash App (US shops)
+    if (paymentMethod === 'transfer' && !(bt.enabled && (hasBankDetails(bt) || payApps(bt).length > 0))) {
       return res.status(400).json({ message: 'Bank transfer is not available for this shop' })
     }
     if (paymentMethod === 'delivery' && !settings.payOnDelivery?.enabled) {
@@ -124,10 +134,21 @@ export const createOrder = async (req, res) => {
     const subtotal = orderItems.reduce((sum, i) => sum + i.price * i.quantity, 0)
 
     let shippingCost = 0
+    let country = ''
     if (method === 'ship') {
-      const threshold = settings.shipping.freeShippingThreshold
-      const qualifiesForFree = threshold > 0 && subtotal >= threshold
-      shippingCost = qualifiesForFree ? 0 : settings.shipping.flatRate
+      // Delivery inside the shop's own country, or abroad if the shop ships there
+      const home = String(settings.address?.country || 'Nigeria').trim()
+      country = String(shippingAddress?.country || '').trim().slice(0, 60) || home
+      if (isAbroad(country, home)) {
+        if (!settings.shipping.internationalEnabled) {
+          throw new Error(`Sorry, this shop only delivers within ${home}`)
+        }
+        shippingCost = settings.shipping.internationalRate || 0
+      } else {
+        const threshold = settings.shipping.freeShippingThreshold
+        const qualifiesForFree = threshold > 0 && subtotal >= threshold
+        shippingCost = qualifiesForFree ? 0 : settings.shipping.flatRate
+      }
     }
 
     // Optional discount code. Checked again here on the server, whatever the
@@ -135,13 +156,13 @@ export const createOrder = async (req, res) => {
     let discountCode = ''
     let discountAmount = 0
     if (req.body.discountCode) {
-      const result = await applyDiscount(req.store._id, req.body.discountCode, subtotal, req.user._id)
+      const result = await applyDiscount(req.store._id, req.body.discountCode, subtotal, req.user._id, currency)
       discountCode = result.discount.code
       discountAmount = result.amount
     }
 
-    const taxAmount = Math.round(((subtotal - discountAmount) * settings.tax.rate) / 100)
-    const totalPrice = subtotal - discountAmount + shippingCost + taxAmount
+    const taxAmount = roundMoney(((subtotal - discountAmount) * settings.tax.rate) / 100, currency)
+    const totalPrice = roundMoney(subtotal - discountAmount + shippingCost + taxAmount, currency)
 
     // For pickup, the location is the store's own, not whatever the browser sent
     const address =
@@ -151,7 +172,7 @@ export const createOrder = async (req, res) => {
             location: settings.pickup.name,
             phone: shippingAddress?.phone,
           }
-        : shippingAddress
+        : { ...(shippingAddress || {}), country }
 
     const order = await Order.create({
       store: req.store._id,
@@ -166,6 +187,7 @@ export const createOrder = async (req, res) => {
       discountCode,
       discountAmount,
       totalPrice,
+      currency,
       customerNote,
       isPreOrder,
       statusHistory: [
@@ -176,11 +198,11 @@ export const createOrder = async (req, res) => {
       // delivery: no deadline (paid when it arrives)
       ...(paymentMethod === 'delivery'
         ? {}
-        : { expiresAt: new Date(Date.now() + (paymentMethod === 'transfer' ? Math.min(Math.max(bt.holdHours || 24, 1), 72) * 3600 * 1000 : HOLD_MINUTES * 60 * 1000)) }),
+        : { expiresAt: new Date(Date.now() + (paymentMethod === 'transfer' ? Math.min(Math.max(bt.holdHours || 24, 1), 168) * 3600 * 1000 : HOLD_MINUTES * 60 * 1000)) }),
     })
 
-    if (paymentMethod !== 'paystack') {
-      // Paystack orders are confirmed when paid; these are confirmed now, with how to pay
+    if (paymentMethod === 'transfer' || paymentMethod === 'delivery') {
+      // Card orders are confirmed when paid; these are confirmed now, with how to pay
       const full = await Order.findOne({ store: req.store._id, _id: order._id }).populate('user', 'name email')
       sendManualOrderReceived(full).catch((e) => console.error('Order email error:', e.message))
       notifyAdminNewOrder(full).catch((e) => console.error('Admin email error:', e.message))
@@ -306,7 +328,7 @@ export const cancelMyOrder = async (req, res) => {
   try {
     // Atomic: only the owner, only while pending and unpaid
     const order = await Order.findOneAndUpdate(
-      { ...byId(req), user: req.user._id, status: 'pending', isPaid: false },
+      { ...byId(req), user: req.user._id, status: 'pending', isPaid: false, paymentProcessing: { $ne: true } },
       {
         $set: { status: 'cancelled' },
         $push: { statusHistory: { status: 'cancelled', note: 'Cancelled by customer', at: new Date() } },

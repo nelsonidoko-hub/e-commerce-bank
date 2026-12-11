@@ -61,6 +61,8 @@ export const initializePayment = async (req, res) => {
       {
         email: req.user.email,
         amount: Math.round(order.totalPrice * 100),
+        // The shop's currency (Paystack takes NGN, USD, GHS, KES and ZAR)
+        currency: order.currency || 'NGN',
         callback_url: storeUrl(req.store, '/payment-success'),
         metadata: {
           orderId: order._id.toString(),

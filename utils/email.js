@@ -2,11 +2,14 @@ import { getStoreSettings } from '../controllers/settingsController.js'
 import Store from '../models/Store.js'
 import { storeUrl } from './storeUrl.js'
 import Settings from '../models/Settings.js'
+import { formatMoney } from './money.js'
+import { transferRows, transferTitle } from './transferDetails.js'
 
 const esc = (s = '') =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
-const naira = (n) => `₦${Number(n).toLocaleString('en-NG')}`
+// Money in the order's currency (older orders and bookings: naira)
+const naira = (n, currency = 'NGN') => formatMoney(n, currency)
 const orderRef = (o) => o.orderNumber || `#${String(o._id).slice(-8).toUpperCase()}`
 const isPickup = (o) => o.deliveryMethod === 'pickup'
 
@@ -183,7 +186,7 @@ function itemsTable(order) {
   const rows = order.items
     .map(
       (i) => `<tr><td style="padding:6px 0">${esc(i.name)} (${esc(i.size)}) × ${i.quantity}</td>
-      <td style="padding:6px 0;text-align:right">${naira(i.price * i.quantity)}</td></tr>`
+      <td style="padding:6px 0;text-align:right">${naira(i.price * i.quantity, order.currency)}</td></tr>`
     )
     .join('')
 
@@ -192,17 +195,17 @@ function itemsTable(order) {
 
   let breakdown = ''
   if (order.subtotal > 0) {
-    breakdown += line('Subtotal', naira(order.subtotal))
+    breakdown += line('Subtotal', naira(order.subtotal, order.currency))
     if (order.discountAmount > 0) {
       const code = order.discountCode ? ` (${esc(order.discountCode)})` : ''
-      breakdown += line(`Discount${code}`, `-${naira(order.discountAmount)}`)
+      breakdown += line(`Discount${code}`, `-${naira(order.discountAmount, order.currency)}`)
     }
-    breakdown += line(isPickup(order) ? 'Pickup' : 'Delivery', order.shippingCost > 0 ? naira(order.shippingCost) : 'Free')
-    if (order.taxAmount > 0) breakdown += line('Tax', naira(order.taxAmount))
+    breakdown += line(isPickup(order) ? 'Pickup' : 'Delivery', order.shippingCost > 0 ? naira(order.shippingCost, order.currency) : 'Free')
+    if (order.taxAmount > 0) breakdown += line('Tax', naira(order.taxAmount, order.currency))
   }
 
   return `<table style="width:100%;border-collapse:collapse;border-top:1px solid #eee;border-bottom:1px solid #eee">${rows}${breakdown}
-    <tr><td style="padding:8px 0"><b>Total</b></td><td style="text-align:right"><b>${naira(order.totalPrice)}</b></td></tr></table>`
+    <tr><td style="padding:8px 0"><b>Total</b></td><td style="text-align:right"><b>${naira(order.totalPrice, order.currency)}</b></td></tr></table>`
 }
 
 // Where the order is going: an address for delivery, the store for pickup
@@ -211,7 +214,7 @@ function deliveryBlock(order) {
   if (isPickup(order)) {
     return `<p><b>Pickup from:</b><br>${esc(a.location || 'our store')}<br>${esc(a.phone)}</p>`
   }
-  const place = [a.address, a.city].filter(Boolean).map((part) => esc(part)).join(', ')
+  const place = [a.address, a.city, a.state, a.postalCode, a.country].filter(Boolean).map((part) => esc(part)).join(', ')
   return `<p><b>Delivering to:</b><br>${place}<br>${esc(a.phone)}</p>`
 }
 
@@ -275,22 +278,20 @@ export async function sendOrderConfirmation(order) {
 export async function sendManualOrderReceived(order) {
   const store = await loadStore(order.store)
   const settings = await Settings.findOne({ store: order.store }).lean()
-  const naira = (n) => `₦${Number(n || 0).toLocaleString('en-NG')}`
   let howToPay
   if (order.paymentMethod === 'transfer') {
     const bt = settings?.bankTransfer || {}
-    const deadline = order.expiresAt ? new Date(order.expiresAt).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' }) : ''
-    howToPay = `<p>Please transfer <b>${esc(naira(order.totalPrice))}</b> to:</p>
+    const deadline = order.expiresAt ? new Date(order.expiresAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: settings?.hours?.timezone || 'Africa/Lagos' }) : ''
+    // Bank details in the shop's country's words, plus Zelle / Venmo / Cash App
+    const rows = transferRows(bt, order.currency || 'NGN', orderRef(order))
+    howToPay = `<p>Please send <b>${esc(naira(order.totalPrice, order.currency))}</b> by ${esc(transferTitle(bt).replace(/^Bank transfer/, 'bank transfer'))}:</p>
        <table style="border-collapse:collapse;margin:8px 0 12px">
-         <tr><td style="padding:2px 12px 2px 0;color:#666">Bank</td><td><b>${esc(bt.bankName)}</b></td></tr>
-         <tr><td style="padding:2px 12px 2px 0;color:#666">Account number</td><td><b>${esc(bt.accountNumber)}</b></td></tr>
-         <tr><td style="padding:2px 12px 2px 0;color:#666">Account name</td><td><b>${esc(bt.accountName)}</b></td></tr>
-         <tr><td style="padding:2px 12px 2px 0;color:#666">Narration</td><td><b>${esc(orderRef(order))}</b></td></tr>
+         ${rows.map(([label, value]) => `<tr><td style="padding:2px 12px 2px 0;color:#666">${esc(label)}</td><td><b>${esc(value)}</b></td></tr>`).join('')}
        </table>
        ${bt.note ? `<p>${esc(bt.note)}</p>` : ''}
        ${deadline ? `<p>We'll hold your items until <b>${esc(deadline)}</b>. We'll email you when the payment is confirmed.</p>` : ''}`
   } else {
-    howToPay = `<p>You'll pay <b>${esc(naira(order.totalPrice))}</b> when your order arrives.</p>${settings?.payOnDelivery?.note ? `<p>${esc(settings.payOnDelivery.note)}</p>` : ''}`
+    howToPay = `<p>You'll pay <b>${esc(naira(order.totalPrice, order.currency))}</b> when your order arrives.</p>${settings?.payOnDelivery?.note ? `<p>${esc(settings.payOnDelivery.note)}</p>` : ''}`
   }
   await sendEmail({
     to: order.user.email,
@@ -387,12 +388,12 @@ export async function notifyAdminNewOrder(order) {
   const a = order.shippingAddress || {}
   const where = isPickup(order)
     ? `<p><b>Store pickup</b> from ${esc(a.location || 'the store')}</p>`
-    : `<p>${[a.address, a.city].filter(Boolean).map((part) => esc(part)).join(', ')}</p>`
+    : `<p>${[a.address, a.city, a.state, a.postalCode, a.country].filter(Boolean).map((part) => esc(part)).join(', ')}</p>`
 
   await sendEmail({
     to: store.notifyEmail,
     storeName: store.name,
-    subject: `New ${order.isPreOrder ? 'pre-order' : 'order'} ${orderRef(order)} - ${naira(order.totalPrice)}${isPickup(order) ? ' (pickup)' : ''}`,
+    subject: `New ${order.isPreOrder ? 'pre-order' : 'order'} ${orderRef(order)} - ${naira(order.totalPrice, order.currency)}${isPickup(order) ? ' (pickup)' : ''}`,
     html: layout(
       'New paid order',
       `<p><b>${esc(order.user.name)}</b> (${esc(order.user.email)}, ${esc(a.phone)}) just paid.</p>
@@ -410,7 +411,7 @@ export async function notifyAdminRefundNeeded(order) {
     subject: `REFUND NEEDED - order ${orderRef(order)}`,
     html: layout(
       'Refund needed',
-      `<p>${esc(order.user.name)} (${esc(order.user.email)}) paid ${naira(order.totalPrice)} for order
+      `<p>${esc(order.user.name)} (${esc(order.user.email)}) paid ${naira(order.totalPrice, order.currency)} for order
        <b>${esc(orderRef(order))}</b>, but the order was already cancelled and the stock could not be
        reserved again. Please refund the payment (reference: ${esc(order.paymentReference)}) from your Paystack dashboard.</p>
        ${itemsTable(order)}`,
@@ -422,15 +423,17 @@ export async function notifyAdminRefundNeeded(order) {
 // Sent to the owner whenever the Paystack settings change, so a change they
 // didn't make is noticed straight away.
 export async function notifyAdminPaymentKeysChanged({ store: shop, by, changes }) {
+  // Stripe changes say "Stripe ..." in their list
+  const provider = changes.some((c) => /^Stripe/.test(c)) ? 'Stripe' : 'Paystack'
   const store = await loadStore(shop)
   await sendEmail({
     to: store.notifyEmail,
     storeName: store.name,
-    subject: 'Your Paystack payment settings were changed',
+    subject: `Your ${provider} payment settings were changed`,
     html: layout(
       'Payment settings changed',
-      `<p><b>${esc(by.name)}</b> (${esc(by.email)}) changed the Paystack settings: ${esc(changes.join(', '))}.</p>
-       <p>If this was not you, change your admin password straight away and check your Paystack account.</p>`,
+      `<p><b>${esc(by.name)}</b> (${esc(by.email)}) changed the ${provider} settings: ${esc(changes.join(', '))}.</p>
+       <p>If this was not you, change your admin password straight away and check your ${provider} account.</p>`,
       store.name
     ),
   })
@@ -454,9 +457,9 @@ export async function sendBillingEmail(store, type, extra = {}) {
       const p = extra.payment || {}
       const what = p.kind === 'upgrade' ? 'Upgrade to Pro' : `${p.plan === 'pro' ? 'Pro' : 'Basic'} plan, 1 month`
       return {
-        subject: `Receipt: ${naira(p.amount)} for ${store.name}`,
+        subject: `Receipt: ${naira(p.amount, p.currency)} for ${store.name}`,
         heading: 'Thank you for your payment',
-        body: `<p>We received ${naira(p.amount)} for ${shop}.</p>
+        body: `<p>We received ${naira(p.amount, p.currency)} for ${shop}.</p>
           <table style="width:100%;border-collapse:collapse;margin:12px 0">
             <tr><td style="padding:4px 0;color:#666">For</td><td style="text-align:right">${esc(what)}</td></tr>
             <tr><td style="padding:4px 0;color:#666">Reference</td><td style="text-align:right">${esc(p.reference || '')}</td></tr>

@@ -1,3 +1,4 @@
+import { getStoreSettings } from './settingsController.js'
 import Discount from '../models/Discount.js'
 import mongoose from 'mongoose'
 import { inStore, byId } from '../utils/tenant.js'
@@ -145,7 +146,8 @@ export const deleteDiscount = async (req, res) => {
 export const validateDiscountCode = async (req, res) => {
   try {
     const { code, subtotal } = req.body
-    const { discount, amount } = await applyDiscount(req.store._id, code, Number(subtotal) || 0, req.user._id)
+    const settings = await getStoreSettings(req.store)
+    const { discount, amount } = await applyDiscount(req.store._id, code, Number(subtotal) || 0, req.user._id, settings.currency)
 
     res.json({
       code: discount.code,

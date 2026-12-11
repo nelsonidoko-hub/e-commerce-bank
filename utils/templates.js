@@ -7,12 +7,12 @@ import { SAMPLE_PRODUCT_NAMES } from './sampleData.js'
 // Lookups here are instant (kept in memory) and refreshed whenever the Studio
 // changes something, and at least every minute.
 
-export const BUILTIN_TEMPLATES = ['classic', 'minimal', 'bold', 'fresh', 'catalog', 'glow', 'tech', 'playful', 'gadget', 'atelier', 'furnish', 'bloom', 'services']
+export const BUILTIN_TEMPLATES = ['classic', 'minimal', 'bold', 'fresh', 'catalog', 'glow', 'tech', 'playful', 'gadget', 'atelier', 'furnish', 'bloom', 'services', 'noir', 'firm', 'gentle', 'bright']
 
 // The parts a recipe is made of. These must match frontend utils/themes.js.
 export const PARTS = {
-  headingFont: ['poppins', 'epilogue', 'anton', 'playfair'],
-  bodyFont: ['epilogue', 'poppins'],
+  headingFont: ['poppins', 'epilogue', 'anton', 'playfair', 'jakarta'],
+  bodyFont: ['epilogue', 'poppins', 'jakarta'],
   radius: ['square', 'soft', 'round'],
   headingWeight: [0, 400, 500, 600, 700, 800],
   card: ['standard', 'borderless', 'bordered', 'menu', 'compact', 'centered', 'spec', 'tile'],
@@ -49,6 +49,10 @@ export const SAMPLE_SETS = {
   furnish: 'Furniture and home decor',
   bloom: 'Sneakers',
   services: 'Services and installations (solar, electrical)',
+  noir: 'Luxury services (interior design studio)',
+  firm: 'Professional services (logistics company)',
+  gentle: 'Caring services (clinic and wellness)',
+  bright: 'Hands-on services (cleaning company)',
   custom: 'My own products (type them in)',
 }
 

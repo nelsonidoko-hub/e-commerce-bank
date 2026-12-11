@@ -27,6 +27,7 @@ import founderRoutes from './routes/founderRoutes.js'
 import domainRoutes from './routes/domainRoutes.js'
 import { billingWebhook } from './controllers/billingController.js'
 import { paystackWebhook } from './controllers/paymentController.js'
+import { stripeWebhook } from './controllers/stripeController.js'
 import { resolveStore, storeOpen } from './middleware/storeMiddleware.js'
 
 // The Express app on its own, without connecting to a database or listening.
@@ -49,6 +50,7 @@ export function createApp() {
   // Paystack's servers call this. The address names the shop
   // (/api/payments/webhook/<storeId>), so it comes before the shop lookup.
   app.post('/api/payments/webhook/:storeId', paystackWebhook)
+  app.post('/api/payments/stripe-webhook/:storeId', stripeWebhook)
   // Paystack → the platform's own account (merchants paying for their plan)
   app.post('/api/billing/webhook', billingWebhook)
 

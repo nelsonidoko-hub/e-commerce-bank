@@ -3,6 +3,11 @@
 //
 //   PLAN_BASIC_PRICE      monthly price of Basic in Naira      (default 5000)
 //   PLAN_PRO_PRICE        monthly price of Pro in Naira        (default 12000)
+//   PLAN_BASIC_PRICE_USD / PLAN_PRO_PRICE_USD
+//                         monthly prices in US dollars, for merchants abroad
+//                         paying by card in dollars (default 0 = dollar billing
+//                         off). Your platform Paystack account must have USD
+//                         payments switched on.
 //   TRIAL_DAYS            free days of live selling            (default 7)
 //   GRACE_DAYS            days a shop stays live after a
 //                         missed payment                       (default 7)
@@ -21,6 +26,8 @@
 const DEFAULTS = {
   PLAN_BASIC_PRICE: 5000,
   PLAN_PRO_PRICE: 12000,
+  PLAN_BASIC_PRICE_USD: 0,
+  PLAN_PRO_PRICE_USD: 0,
   TRIAL_DAYS: 7,
   GRACE_DAYS: 7,
   BASIC_PRODUCT_LIMIT: 100,
@@ -34,6 +41,8 @@ const DEFAULTS = {
 const MAXIMUMS = {
   PLAN_BASIC_PRICE: 10_000_000,
   PLAN_PRO_PRICE: 10_000_000,
+  PLAN_BASIC_PRICE_USD: 100_000,
+  PLAN_PRO_PRICE_USD: 100_000,
   TRIAL_DAYS: 90,
   GRACE_DAYS: 60,
   BASIC_PRODUCT_LIMIT: 1_000_000,
@@ -49,7 +58,7 @@ export function envNumber(name) {
   const raw = process.env[name]
   if (raw === undefined || String(raw).trim() === '') return DEFAULTS[name]
 
-  const value = Number(String(raw).replace(/[,_\s₦]/g, ''))
+  const value = Number(String(raw).replace(/[,_\s₦$]/g, ''))
   const valid = Number.isInteger(value) && value >= 0 && value <= MAXIMUMS[name]
   if (!valid) {
     if (!warned.has(name)) {
@@ -105,6 +114,14 @@ export function getPlans() {
     },
   }
 }
+
+// Dollar prices, or null when dollar billing is off (either price is 0)
+export function usdPrices() {
+  const basic = envNumber('PLAN_BASIC_PRICE_USD')
+  const pro = envNumber('PLAN_PRO_PRICE_USD')
+  return basic > 0 && pro > 0 ? { basic, pro } : null
+}
+export const BILLING_CURRENCIES = ['NGN', 'USD']
 
 export const trialDays = () => envNumber('TRIAL_DAYS')
 export const graceDays = () => envNumber('GRACE_DAYS')

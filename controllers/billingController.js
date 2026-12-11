@@ -37,6 +37,7 @@ export const getBilling = async (req, res) => {
         kind: p.kind,
         plan: p.plan,
         amount: p.amount,
+        currency: p.currency || 'NGN',
         status: p.status,
         failureReason: p.failureReason,
         date: p.paidAt || p.createdAt,
@@ -52,7 +53,8 @@ export const getBilling = async (req, res) => {
 export const checkout = async (req, res) => {
   try {
     const store = await freshStore(req)
-    const result = await startCheckout(store, req.body?.plan, req.user.email)
+    // currency: 'NGN', or 'USD' for merchants abroad (when dollar prices are set)
+    const result = await startCheckout(store, req.body?.plan, req.user.email, req.body?.currency)
     res.json(result)
   } catch (error) {
     fail(res, error, 'billingCheckout')

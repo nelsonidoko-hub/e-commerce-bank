@@ -155,7 +155,8 @@ await check('market lists real products only, with public details and links into
   const r = (await market(M.marketProducts, { query: { category: 'shoes-bags' } })).body
   assert.deepEqual(r.products.map((p) => p.name).sort(), ['Leather Bag', 'White Sneakers'])
   const s = r.products.find((p) => p.name === 'White Sneakers')
-  assert.deepEqual(Object.keys(s).sort(), ['_id', 'image', 'name', 'oldPrice', 'price', 'shop', 'soldOut', 'url'])
+  assert.deepEqual(Object.keys(s).sort(), ['_id', 'currency', 'image', 'name', 'oldPrice', 'price', 'shop', 'soldOut', 'url'])
+  assert.equal(s.currency, 'NGN', "in the shop's own currency")
   assert.deepEqual(Object.keys(s.shop).sort(), ['_id', 'city', 'name', 'url'])
   assert.equal(s.url, `https://amaka-shoes.shopsy.ng/product/${sneakers._id}`)
   assert.equal(s.oldPrice, 20000)
@@ -179,13 +180,20 @@ await check('search, filters, sorting and pages', async () => {
   assert.deepEqual(meta.cities.map((c) => c.name).sort(), ['Abuja', 'Lagos'])
   assert.equal(meta.categories.find((c) => c.id === 'electronics').shops, 1)
 })
-await check('draft, suspended and demo shops never show (Free shops still do), even if switched on', async () => {
+await check('draft, suspended, demo and Free shops never show, even if switched on', async () => {
   await set('chidi-draft', { 'market.listed': true, 'market.category': 'shoes-bags' })
   await set('demo-fresh', { 'market.listed': true, 'market.category': 'food' })
   assert.ok(!(await market(M.marketProducts, { query: { q: 'draft shoe' } })).body.total)
   assert.equal((await settings(M.getMarketSettings, hostC, chidi.account.token)).body.reason, 'Publish your shop first.')
   await set('amaka-shoes', { trialEndsAt: new Date(now - DAY) })
-  assert.equal((await market(M.marketProducts, { query: { category: 'shoes-bags' } })).body.total, 2, 'trial ended = Free, still open and listed')
+  assert.equal((await market(M.marketProducts, { query: { category: 'shoes-bags' } })).body.total, 0, 'trial ended = Free: out of the market')
+  const why = (await settings(M.getMarketSettings, hostA, amaka.account.token)).body
+  assert.equal(why.shown, false)
+  assert.equal(why.needsPro, true)
+  assert.match(why.reason, /Basic and Pro/)
+  await set('amaka-shoes', { currentPeriodEnd: new Date(now + 30 * DAY) })
+  assert.equal((await market(M.marketProducts, { query: { category: 'shoes-bags' } })).body.total, 2, 'paid again: back in the market by itself')
+  await set('amaka-shoes', { currentPeriodEnd: null })
   await set('amaka-shoes', { trialEndsAt: new Date(now + 2 * DAY), suspended: true })
   assert.equal((await market(M.marketProducts, { query: { category: 'shoes-bags' } })).body.total, 0)
   await set('amaka-shoes', { suspended: false })

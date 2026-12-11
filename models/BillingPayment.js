@@ -10,7 +10,8 @@ const billingPaymentSchema = new mongoose.Schema(
     // gift = free months given from the founder dashboard (amount 0)
     kind: { type: String, enum: ['subscribe', 'renewal', 'upgrade', 'gift'], required: true },
     plan: { type: String, enum: ['basic', 'pro'], required: true },
-    amount: { type: Number, required: true }, // Naira
+    amount: { type: Number, required: true }, // in `currency`
+    currency: { type: String, enum: ['NGN', 'USD'], default: 'NGN' },
     status: { type: String, enum: ['pending', 'paid', 'failed'], default: 'pending', index: true },
     failureReason: { type: String, default: '' },
     paidAt: Date,

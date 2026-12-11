@@ -13,6 +13,8 @@ import {
 // another shop's order as paid.
 // options.adminAlready: the merchant was told about this order when it was
 // placed (bank transfer / on delivery), so no second "new order" email
+// options.currency: the currency the provider took (Stripe says so); it must
+// be the order's own
 export async function markOrderPaid(storeId, orderId, reference, amountKobo, options = {}) {
   if (!storeId) throw new Error('markOrderPaid needs a store')
   if (!orderId || !mongoose.isValidObjectId(orderId)) return { order: null }
@@ -22,7 +24,8 @@ export async function markOrderPaid(storeId, orderId, reference, amountKobo, opt
   if (existing.isPaid) return { order: existing, alreadyPaid: true }
 
   const expected = Math.round(existing.totalPrice * 100)
-  if (amountKobo !== expected) {
+  const currencyOk = !options.currency || String(options.currency).toUpperCase() === (existing.currency || 'NGN')
+  if (amountKobo !== expected || !currencyOk) {
     console.error(`Amount mismatch on order ${existing._id}: paid ${amountKobo}, expected ${expected}`)
     return { order: existing, mismatch: true }
   }

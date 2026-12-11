@@ -53,6 +53,10 @@ export const PICTURE_ICONS = [
   [/earbud|headphone|earphone/i, '🎧'],
   [/speaker/i, '🔊'],
   [/solar|inverter|panel|kva/i, '☀️'],
+  [/clean|shampoo|window/i, '🧽'],
+  [/delivery|freight|packaging|insurance/i, '📦'],
+  [/check-up|health|visit|nutrition|massage|wellness/i, '🩺'],
+  [/room|home design|villa|lamp|chair/i, '🛋️'],
   [/transformer|wiring|electrical/i, '⚡'],
   [/power bank|battery/i, '🔋'],
   [/watch/i, '⌚'],
@@ -245,12 +249,68 @@ SETS.services = {
   categories: [['packages', 'Solar packages'], ['equipment', 'Equipment']],
   row: 'packages',
   products: [
-    ['3.2kVA Solar Package', 1675000, 'packages', one(5), '5 × 460W solar panels, 2 × 12V tubular batteries and a 3.2kVA inverter. Labour, accessories and delivery included.', { bestSeller: true, onSale: true, oldPrice: 2175000 }],
-    ['4kVA Lithium Solar Package', 2390000, 'packages', one(5), '5 × 460W solar panels, a 5kWh lithium battery and a 4kVA inverter. Labour, accessories and delivery included.', { bestSeller: true, onSale: true, oldPrice: 2790000 }],
-    ['6kVA Lithium Solar Package', 3950000, 'packages', one(3), '8 × 550W solar panels, a 10kWh lithium battery and a 6kVA hybrid inverter. Labour, accessories and delivery included.'],
+    // One line per item: the Services homepage shows them as a checklist
+    ['3.2kVA Solar Package', 1675000, 'packages', one(5), '5 × 460W solar panels\n2 × 12V tubular batteries\n3.2kVA inverter\nLabour, accessories and delivery', { onSale: true, oldPrice: 2175000 }],
+    ['4kVA Lithium Solar Package', 2390000, 'packages', one(5), '5 × 460W solar panels\n1 × 5kWh lithium battery\n4kVA inverter\nLabour, accessories and delivery', { bestSeller: true, onSale: true, oldPrice: 2790000 }],
     ['460W Solar Panel', 145000, 'equipment', one(20), 'Monocrystalline panel with a 25-year performance warranty.'],
     ['5kWh Lithium Battery', 1150000, 'equipment', one(6), 'Long-life LiFePO4 battery for homes and offices.'],
     ['Solar Street Light', 85000, 'equipment', one(10), 'All-in-one light that charges by day and switches on at dusk.'],
+  ],
+}
+
+// Noir: an interior design studio
+SETS.noir = {
+  colours: ['#2a2622', '#c8a96a'],
+  categories: [['packages', 'Design packages'], ['decor', 'Decor pieces']],
+  row: 'packages',
+  products: [
+    ['Room Refresh', 450000, 'packages', one(10), 'One room, redesigned\nMood board and 3D render\nFurniture and decor sourcing\nStyling on the day', { onSale: false }],
+    ['Full Home Design', 2500000, 'packages', one(5), 'Every room, one vision\nFloor plans and 3D renders\nSourcing and installation\nA dedicated designer', { bestSeller: true }],
+    ['Signature Villa', 6500000, 'packages', one(2), 'Concept to keys\nBespoke furniture\nLighting and art curation\nProject management'],
+    ['Brass Table Lamp', 185000, 'decor', one(8), 'Hand-finished brass with a linen shade.'],
+    ['Velvet Accent Chair', 640000, 'decor', one(4), 'Deep green velvet on solid oak legs.'],
+  ],
+}
+
+// Firm: a logistics company
+SETS.firm = {
+  colours: ['#dbeafe', '#1d4ed8'],
+  categories: [['packages', 'Delivery plans'], ['extras', 'Extras']],
+  row: 'packages',
+  products: [
+    ['Same-day City Delivery', 5000, 'packages', one(99), 'Pickup within 2 hours\nDelivered the same day\nLive tracking\nProof of delivery'],
+    ['Interstate Freight', 45000, 'packages', one(99), 'Door to door, nationwide\nUp to 500 kg\nInsured goods\nDelivered in 2 to 4 days', { bestSeller: true }],
+    ['Business Monthly Plan', 150000, 'packages', one(99), 'Up to 60 city deliveries\nA dedicated account manager\nMonthly invoice\nPriority pickups'],
+    ['Packaging Kit', 8500, 'extras', one(50), 'Boxes, tape and bubble wrap for 10 parcels.'],
+    ['Goods Insurance Top-up', 3000, 'extras', one(99), 'Extra cover for high-value items.'],
+  ],
+}
+
+// Gentle: a clinic and wellness centre
+SETS.gentle = {
+  colours: ['#ccfbf1', '#2b7a87'],
+  categories: [['packages', 'Care plans'], ['wellness', 'Wellness']],
+  row: 'packages',
+  products: [
+    ['Wellness Check-up', 15000, 'packages', one(50), 'Full physical exam\nBlood pressure and sugar\nA chat with the doctor\nResults the same day'],
+    ['Family Health Plan', 60000, 'packages', one(50), 'Check-ups for up to 4 people\nTwo doctor visits a year\nDiscounted lab tests\nWhatsApp support', { bestSeller: true }],
+    ['Home Visit', 25000, 'packages', one(50), 'A nurse or doctor at your home\nFor the elderly and new mothers\nWithin the city'],
+    ['Relaxing Massage (60 min)', 20000, 'wellness', one(30), 'Full-body massage with calming oils.'],
+    ['Nutrition Session', 12000, 'wellness', one(30), 'A personal eating plan with our dietitian.'],
+  ],
+}
+
+// Bright: a cleaning company
+SETS.bright = {
+  colours: ['#fef08a', '#dc2626'],
+  categories: [['packages', 'Cleaning packages'], ['extras', 'Add-ons']],
+  row: 'packages',
+  products: [
+    ['Standard Home Clean', 25000, 'packages', one(99), 'Up to 3 bedrooms\nKitchen and bathrooms\nDusting, mopping, vacuuming\nAll supplies included'],
+    ['Deep Clean', 60000, 'packages', one(99), 'Every corner, top to bottom\nInside cabinets and appliances\nWalls and windows\nA team of 3', { bestSeller: true, onSale: true, oldPrice: 75000 }],
+    ['Office Clean (monthly)', 180000, 'packages', one(99), '12 visits a month\nDesks, floors and toilets\nEvening or weekend\nSame team every time'],
+    ['Sofa Shampoo', 15000, 'extras', one(99), 'Deep-cleans a 3-seater sofa.'],
+    ['Window Cleaning', 10000, 'extras', one(99), 'Inside and outside, up to 10 windows.'],
   ],
 }
 

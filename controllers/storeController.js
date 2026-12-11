@@ -6,6 +6,8 @@ import Logo from '../models/Logo.js'
 import { planFor, publicPlans, trialDays, graceDays, FREE_TEMPLATES } from '../utils/plans.js'
 import { getStoreSettings } from './settingsController.js'
 import { resolvePaystack } from '../utils/paystackConfig.js'
+import { resolveStripe } from '../utils/stripeConfig.js'
+import { hasBankDetails, payApps } from '../utils/transferDetails.js'
 import { forgetStore } from '../middleware/storeMiddleware.js'
 import { inStore } from '../utils/tenant.js'
 import { canManageStore } from '../utils/storeAccess.js'
@@ -64,7 +66,7 @@ const DAY = 24 * 60 * 60 * 1000
 // Bank transfer (with full bank details) or pay on delivery is switched on
 const manualPayReady = (settings) => {
   const bt = settings.bankTransfer || {}
-  return Boolean((bt.enabled && bt.bankName && bt.accountNumber && bt.accountName) || settings.payOnDelivery?.enabled)
+  return Boolean((bt.enabled && (hasBankDetails(bt) || payApps(bt).length > 0)) || settings.payOnDelivery?.enabled)
 }
 
 // What's done and what's left before the shop can go live
@@ -75,7 +77,8 @@ async function setupStatus(req) {
     Product.countDocuments(inStore(req, { isSample: { $ne: true } })),
     Product.countDocuments(inStore(req, { isSample: true })),
     Logo.findOne(inStore(req, { name: 'main' })).select('_id').lean(),
-    resolvePaystack(store._id),
+    // the shop's card provider: Paystack, or Stripe for shops abroad
+    getStoreSettings(store).then((s) => (s.onlinePayments === 'stripe' ? resolveStripe(store._id) : resolvePaystack(store._id))),
   ])
 
   const steps = [
@@ -87,7 +90,7 @@ async function setupStatus(req) {
     // delivery (for vendors still waiting for Paystack activation)
     {
       id: 'payments',
-      label: 'Set up how customers pay (Paystack, bank transfer or pay on delivery)',
+      label: 'Set up how customers pay (card payments, bank transfer or pay on delivery)',
       done: Boolean(paystack.secret) || manualPayReady(settings),
       link: paystack.secret ? '/admin/payments' : '/admin/settings',
       required: true,

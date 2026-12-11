@@ -3,7 +3,7 @@ import axios from 'axios'
 import Store from '../models/Store.js'
 import User from '../models/User.js'
 import BillingPayment from '../models/BillingPayment.js'
-import { getPlans, planFor, trialDays, graceDays } from './plans.js'
+import { getPlans, planFor, trialDays, graceDays, usdPrices, BILLING_CURRENCIES } from './plans.js'
 import { storeState } from './storeAccess.js'
 import { storeUrl } from './storeUrl.js'
 import { paystackApi } from './paystackConfig.js'
@@ -33,6 +33,7 @@ import { syncProductVisibility } from './planLimits.js'
 
 const DAY = 24 * 60 * 60 * 1000
 export const MIN_UPGRADE_CHARGE = 100 // ₦, Paystack won't take tiny amounts
+const MIN_CHARGE = { NGN: MIN_UPGRADE_CHARGE, USD: 1 }
 
 export class BillingError extends Error {}
 
@@ -51,7 +52,27 @@ export function addMonth(date) {
   return d
 }
 
-const priceOf = (plan) => (plan === 'pro' || plan === 'basic' ? getPlans()[plan].price : getPlans().basic.price)
+// Monthly prices in naira, or in dollars for merchants paying in USD
+function pricesIn(currency) {
+  const plans = getPlans()
+  if (currency === 'USD') {
+    const usd = usdPrices()
+    if (!usd) throw new BillingError('Paying in US dollars is not available yet. Please pay in naira.')
+    return usd
+  }
+  return { basic: plans.basic.price, pro: plans.pro.price }
+}
+const priceOf = (plan, currency = 'NGN') => pricesIn(currency)[plan === 'pro' ? 'pro' : 'basic']
+// The currency a shop is billed in: what it asked for, else what it paid in last
+export function billingCurrencyOf(store, asked) {
+  if (asked !== undefined && asked !== null && asked !== '') {
+    if (!BILLING_CURRENCIES.includes(asked)) throw new BillingError('Choose naira or US dollars')
+    return asked
+  }
+  const last = store.billing?.currency
+  return last === 'USD' && usdPrices() ? 'USD' : 'NGN'
+}
+const toMinorUnits = (amount) => Math.round(Number(amount) * 100)
 const newReference = (kind) => `sub_${kind}_${crypto.randomBytes(9).toString('hex')}`
 
 // When a new paid month would start: after any time already paid, and after
@@ -68,44 +89,48 @@ const isPaidNow = (store, now = new Date()) => Boolean(store.currentPeriodEnd &&
 export const isPaidNowFor = isPaidNow
 
 // What a checkout for `plan` would charge, and what kind of payment it is
-export function quote(store, plan, now = new Date()) {
-  const plans = getPlans()
+export function quote(store, plan, now = new Date(), currency = 'NGN') {
+  const plans = pricesIn(currency)
   // Free is never bought: it's where an unpaid shop sits
   if (plan !== 'basic' && plan !== 'pro') throw new BillingError('Choose Basic or Pro')
 
   // Already paid up on Basic, moving to Pro: pay the difference for the days left
   if (isPaidNow(store, now) && store.plan === 'basic' && plan === 'pro') {
     const daysLeft = Math.ceil((new Date(store.currentPeriodEnd) - now) / DAY)
-    const amount = Math.max(MIN_UPGRADE_CHARGE, Math.round(((plans.pro.price - plans.basic.price) * daysLeft) / 30))
-    return { kind: 'upgrade', plan, amount, daysLeft }
+    const raw = ((plans.pro - plans.basic) * daysLeft) / 30
+    const rounded = currency === 'NGN' ? Math.round(raw) : Math.round(raw * 100) / 100
+    const amount = Math.max(MIN_CHARGE[currency], rounded)
+    return { kind: 'upgrade', plan, amount, daysLeft, currency }
   }
   if (isPaidNow(store, now) && store.plan === plan) {
     // paying early for the next month on the same plan
-    return { kind: 'subscribe', plan, amount: plans[plan].price, startsAt: nextPeriodStart(store, now) }
+    return { kind: 'subscribe', plan, amount: plans[plan], startsAt: nextPeriodStart(store, now), currency }
   }
   if (isPaidNow(store, now) && store.plan === 'pro' && plan === 'basic') {
     throw new BillingError('To move to Basic, choose "Switch at renewal". You keep Pro until then.')
   }
-  return { kind: 'subscribe', plan, amount: plans[plan].price, startsAt: nextPeriodStart(store, now) }
+  return { kind: 'subscribe', plan, amount: plans[plan], startsAt: nextPeriodStart(store, now), currency }
 }
 
 // ---------- paying with Paystack checkout ----------
 
 // Starts a payment: saves it as pending, then asks Paystack for a checkout page
-export async function startCheckout(store, plan, ownerEmail) {
+// currency: 'NGN' or 'USD' (merchants abroad), else what the shop paid in last
+export async function startCheckout(store, plan, ownerEmail, askedCurrency) {
   if (!billingReady()) throw new BillingError('Payments to the platform are not set up yet. Please try again later.')
   if (store.isDemo) throw new BillingError('Demo shops are not billed')
-  const q = quote(store, plan)
+  const currency = billingCurrencyOf(store, askedCurrency)
+  const q = quote(store, plan, new Date(), currency)
   const reference = newReference(q.kind)
 
-  await BillingPayment.create({ store: store._id, reference, kind: q.kind, plan, amount: q.amount })
+  await BillingPayment.create({ store: store._id, reference, kind: q.kind, plan, amount: q.amount, currency })
 
   const { data } = await axios.post(
     `${paystackApi()}/transaction/initialize`,
     {
       email: ownerEmail,
-      amount: q.amount * 100,
-      currency: 'NGN',
+      amount: toMinorUnits(q.amount),
+      currency,
       reference,
       // card only: that's what can be charged again automatically
       channels: ['card'],
@@ -133,10 +158,11 @@ export async function applyPayment(reference, tx) {
   if (!pending) return { ok: false, reason: 'unknown payment' }
   if (pending.status === 'paid') return { ok: true, already: true, payment: pending }
 
-  // Only exactly what we asked for, in Naira, successfully
+  // Only exactly what we asked for, in the currency we asked for, successfully
   if (!tx || tx.status !== 'success') return { ok: false, reason: 'not successful' }
-  if (Number(tx.amount) !== Math.round(pending.amount * 100) || (tx.currency && tx.currency !== 'NGN')) {
-    console.error(`Billing: amount mismatch on ${reference}: got ${tx.amount} ${tx.currency}, expected ${pending.amount * 100} NGN`)
+  const currency = pending.currency || 'NGN'
+  if (Number(tx.amount) !== toMinorUnits(pending.amount) || (tx.currency && tx.currency !== currency)) {
+    console.error(`Billing: amount mismatch on ${reference}: got ${tx.amount} ${tx.currency}, expected ${toMinorUnits(pending.amount)} ${currency}`)
     await BillingPayment.updateOne({ _id: pending._id, status: 'pending' }, { $set: { status: 'failed', failureReason: 'amount mismatch' } })
     return { ok: false, reason: 'amount mismatch' }
   }
@@ -170,6 +196,8 @@ export async function applyPayment(reference, tx) {
     store.billing.cardBrand = auth.card_type || auth.brand || ''
   }
   if (tx.customer?.email) store.billing.email = tx.customer.email
+  // renewals are charged in the same currency as this payment
+  store.billing.currency = currency
   Object.assign(store.billing, update)
   await store.save()
   forgetStore(store)
@@ -204,9 +232,11 @@ async function ownerEmail(store) {
 export async function renew(store, now = new Date()) {
   if (!store.billing?.authorizationEnc || !store.billing.autoRenew) return 'skipped'
   const plan = store.billing.nextPlan || store.plan
-  const amount = priceOf(plan) // whatever Render says today
+  // the currency the card was first paid in (dollars only while dollar prices are set)
+  const currency = billingCurrencyOf(store)
+  const amount = priceOf(plan, currency) // whatever Render says today
   const reference = newReference('renewal')
-  await BillingPayment.create({ store: store._id, reference, kind: 'renewal', plan, amount })
+  await BillingPayment.create({ store: store._id, reference, kind: 'renewal', plan, amount, currency })
   await Store.updateOne({ _id: store._id }, { $set: { 'billing.lastAttemptAt': now } })
 
   let tx
@@ -215,8 +245,8 @@ export async function renew(store, now = new Date()) {
       `${paystackApi()}/transaction/charge_authorization`,
       {
         email: await ownerEmail(store),
-        amount: amount * 100,
-        currency: 'NGN',
+        amount: toMinorUnits(amount),
+        currency,
         reference,
         authorization_code: decrypt(store.billing.authorizationEnc),
         metadata: { kind: 'subscription', storeId: String(store._id), plan, paymentKind: 'renewal' },
@@ -358,9 +388,13 @@ export function billingSummary(store, now = new Date()) {
     trialDays: trialDays(),
     graceDays: graceDays(),
     prices: { basic: plans.basic.price, pro: plans.pro.price },
+    // Dollar prices for merchants abroad (null: dollar billing is off)
+    usdPrices: usdPrices(),
+    billingCurrency: billingCurrencyOf(store),
     basicProductLimit: plans.basic.productLimit,
     freeProductLimit: plans.free.productLimit,
     effectivePlan: planFor(store, now).id,
-    upgradeQuote: store.plan === 'basic' && isPaidNow(store, now) ? quote(store, 'pro', now).amount : null,
+    upgradeQuote: store.plan === 'basic' && isPaidNow(store, now) ? quote(store, 'pro', now, 'NGN').amount : null,
+    upgradeQuoteUsd: store.plan === 'basic' && isPaidNow(store, now) && usdPrices() ? quote(store, 'pro', now, 'USD').amount : null,
   }
 }

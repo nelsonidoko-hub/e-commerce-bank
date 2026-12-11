@@ -5,6 +5,9 @@ import { cleanSections, liveSections, SectionError } from '../utils/sections.js'
 import { canManageStore } from '../utils/storeAccess.js'
 import Settings from '../models/Settings.js'
 import { resolvePaystack } from '../utils/paystackConfig.js'
+import { resolveStripe } from '../utils/stripeConfig.js'
+import { CURRENCY_CODES, PAYSTACK_CURRENCIES } from '../utils/money.js'
+import { hasBankDetails, payApps } from '../utils/transferDetails.js'
 import { BUILTIN_TEMPLATES, freshTemplates, isSelectableTemplate, recipeFor, sampleSetFor, studioStatus, picturesFor, samplesFor, canUseTemplate, contentFor } from '../utils/templates.js'
 import { contentForShop } from '../utils/templateContent.js'
 import { templateAllowed } from '../utils/plans.js'
@@ -38,10 +41,10 @@ const SECTION_FIELDS = {
   address: ['line1', 'city', 'state', 'country'],
   social: ['instagram', 'x', 'tiktok'],
   seo: ['title', 'description', 'image', 'googleVerification'],
-  shipping: ['flatRate', 'freeShippingThreshold'],
+  shipping: ['flatRate', 'freeShippingThreshold', 'internationalEnabled', 'internationalRate'],
   tax: ['rate', 'label'],
   pickup: ['enabled', 'name', 'address', 'readyTime'],
-  bankTransfer: ['enabled', 'bankName', 'accountNumber', 'accountName', 'note', 'holdHours'],
+  bankTransfer: ['enabled', 'bankName', 'accountNumber', 'accountName', 'bankCode', 'zelle', 'venmo', 'cashApp', 'note', 'holdHours'],
   payOnDelivery: ['enabled', 'note'],
   announcement: ['enabled', 'text', 'link'],
   homeArrivals: ['enabled', 'title', 'subtitle', 'count'],
@@ -54,12 +57,14 @@ const SECTION_FIELDS = {
 const NUMBER_FIELDS = new Set([
   'shipping.flatRate',
   'shipping.freeShippingThreshold',
+  'shipping.internationalRate',
   'tax.rate',
   'homeArrivals.count',
   'bankTransfer.holdHours',
 ])
 const BOOLEAN_FIELDS = new Set([
   'pickup.enabled',
+  'shipping.internationalEnabled',
   'bankTransfer.enabled',
   'payOnDelivery.enabled',
   'announcement.enabled',
@@ -74,8 +79,8 @@ const BOOLEAN_FIELDS = new Set([
 // These must match frontend utils/themes.js. Empty string = "use the template's own".
 // The 8 built-in templates (Template Studio ones live in utils/templates.js)
 export const TEMPLATES = BUILTIN_TEMPLATES
-const HEADING_FONTS = ['poppins', 'epilogue', 'anton', 'playfair']
-const BODY_FONTS = ['epilogue', 'poppins']
+const HEADING_FONTS = ['poppins', 'epilogue', 'anton', 'playfair', 'jakarta']
+const BODY_FONTS = ['epilogue', 'poppins', 'jakarta']
 const RADII = ['square', 'soft', 'round']
 const HEX = /^#[0-9a-f]{6}$/i
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -190,8 +195,11 @@ export const getSettings = async (req, res) => {
     const settings = await getStoreSettings(req.store)
     await freshTemplates()
     const preview = req.query?.preview === '1' && canManageStore(req.user, req.store)
-    // Checkout needs to know whether online payment (Paystack) is set up
-    const paystackReady = await resolvePaystack(req.store._id).then((r) => r.source !== 'none').catch(() => false)
+    // Checkout needs to know whether card payment is set up, with the shop's
+    // provider (Paystack or Stripe). paystackReady keeps its old name for
+    // older browsers: it means "card payment works".
+    const provider = settings.onlinePayments === 'stripe' ? resolveStripe : resolvePaystack
+    const paystackReady = await provider(req.store._id).then((r) => r.source !== 'none').catch(() => false)
     // Newsletter and bookings: on or off, and their words (utils/features.js)
     const features = publicFeatures(await FeatureSettings.findOne({ store: req.store._id }).lean().catch(() => null))
     res.json({ ...storefrontSettings(settings, { preview }), paystackReady, features })
@@ -229,7 +237,7 @@ export const updateSettings = async (req, res) => {
           }
           if (path === 'bankTransfer.holdHours') {
             value = Math.round(value)
-            if (value < 1 || value > 72) return res.status(400).json({ message: 'Hold transfer orders for 1 to 72 hours' })
+            if (value < 1 || value > 168) return res.status(400).json({ message: 'Hold transfer orders for 1 to 168 hours (a week)' })
           }
           if (path === 'homeArrivals.count') {
             value = Math.round(value)
@@ -264,13 +272,53 @@ export const updateSettings = async (req, res) => {
       }
     }
 
-    // Bank transfer needs real details before it can be switched on
-    const bt = settings.bankTransfer || {}
-    if (bt.accountNumber && !/^\d{10}$/.test(bt.accountNumber)) {
-      return res.status(400).json({ message: 'The account number must be 10 digits' })
+    // Currency, and who takes card payments. Paystack can only charge in the
+    // currencies its accounts settle, so a euro shop needs Stripe.
+    if (req.body.currency !== undefined) {
+      if (!CURRENCY_CODES.includes(req.body.currency)) return res.status(400).json({ message: 'Choose one of the listed currencies' })
+      settings.currency = req.body.currency
     }
-    if (bt.enabled && !(bt.bankName && bt.accountNumber && bt.accountName)) {
-      return res.status(400).json({ message: 'Add the bank name, account number and account name to turn on bank transfer' })
+    if (req.body.onlinePayments !== undefined) {
+      if (!['paystack', 'stripe'].includes(req.body.onlinePayments)) return res.status(400).json({ message: 'Choose Paystack or Stripe' })
+      settings.onlinePayments = req.body.onlinePayments
+    }
+    if ((settings.onlinePayments || 'paystack') === 'paystack' && !PAYSTACK_CURRENCIES.includes(settings.currency || 'NGN')) {
+      return res.status(400).json({
+        message: `Paystack can't take payments in ${settings.currency}. Use Stripe for card payments (Admin → Payments), or pick ${PAYSTACK_CURRENCIES.join(', ')}.`,
+      })
+    }
+
+    // Bank transfer needs real details before it can be switched on.
+    // Nigerian (NUBAN) account numbers are 10 digits; elsewhere, IBANs and
+    // other account numbers are up to 34 letters and numbers.
+    const bt = settings.bankTransfer || {}
+    const nuban = (settings.currency || 'NGN') === 'NGN'
+    if (bt.accountNumber && !(nuban ? /^\d{10}$/ : /^[A-Za-z0-9 -]{4,40}$/).test(bt.accountNumber)) {
+      return res.status(400).json({ message: nuban ? 'The account number must be 10 digits' : 'Check the account number (letters and numbers only)' })
+    }
+    if (bt.bankCode && !/^[A-Za-z0-9 -]{4,20}$/.test(bt.bankCode)) {
+      return res.status(400).json({ message: 'Check the routing number / sort code / SWIFT code (letters and numbers only)' })
+    }
+    // Zelle: an email or phone number. Venmo: @username. Cash App: $cashtag.
+    if (bt.zelle && !/^([^\s@]+@[^\s@]+\.[^\s@]+|\+?[\d ()-]{7,20})$/.test(bt.zelle)) {
+      return res.status(400).json({ message: 'Zelle: enter the email or phone number your Zelle uses' })
+    }
+    if (bt.venmo) {
+      const handle = bt.venmo.replace(/^@/, '')
+      if (!/^[A-Za-z0-9_-]{3,30}$/.test(handle)) return res.status(400).json({ message: 'Venmo: enter your @username' })
+      settings.bankTransfer.venmo = `@${handle}`
+    }
+    if (bt.cashApp) {
+      const tag = bt.cashApp.replace(/^\$/, '')
+      if (!/^[A-Za-z][A-Za-z0-9]{0,19}$/.test(tag)) return res.status(400).json({ message: 'Cash App: enter your $cashtag' })
+      settings.bankTransfer.cashApp = `$${tag}`
+    }
+    const someBankField = bt.bankName || bt.accountNumber || bt.accountName
+    if (someBankField && !hasBankDetails(bt) && bt.enabled) {
+      return res.status(400).json({ message: 'Add the bank name, account number and account name, or clear them and use Zelle, Venmo or Cash App only' })
+    }
+    if (bt.enabled && !hasBankDetails(bt) && payApps(bt).length === 0) {
+      return res.status(400).json({ message: 'Add your bank details (or Zelle, Venmo or Cash App) to turn on bank transfer' })
     }
 
     // Theme and hours have their own, stricter rules

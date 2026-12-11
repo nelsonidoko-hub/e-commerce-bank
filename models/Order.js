@@ -47,6 +47,8 @@ const orderSchema = new mongoose.Schema(
       },
       state: String,
       postalCode: String,
+      // Empty on older orders: the shop's own country
+      country: String,
       phone: { type: String, required: true },
       pickupType: String, // e.g. 'Store Pickup'
       location: String, // e.g. 'Main Retail Store Branch'
@@ -59,13 +61,20 @@ const orderSchema = new mongoose.Schema(
     discountCode: { type: String, default: '' },
     discountAmount: { type: Number, default: 0 },
     totalPrice: { type: Number, required: true },
+    // The shop's currency when the order was placed (older orders: NGN)
+    currency: { type: String, default: 'NGN' },
+    // Stripe: the checkout started for this order, and whether a bank payment
+    // (US ACH, European SEPA) is on its way and still clearing
+    stripeSessionId: { type: String, default: '' },
+    paymentProcessing: { type: Boolean, default: false },
     // The customer's own note, e.g. "no pepper". Plain text, escaped wherever shown.
     customerNote: { type: String, default: '', maxlength: 500, trim: true },
     // Placed while the shop was closed and set to take pre-orders
     isPreOrder: { type: Boolean, default: false },
-    // How the customer pays: online with Paystack, or by bank transfer / on
-    // delivery, which the merchant confirms by hand ("Mark as paid")
-    paymentMethod: { type: String, enum: ['paystack', 'transfer', 'delivery'], default: 'paystack' },
+    // How the customer pays: online with Paystack or Stripe (the shop's own
+    // account), or by bank transfer / on delivery, which the merchant confirms
+    // by hand ("Mark as paid")
+    paymentMethod: { type: String, enum: ['paystack', 'stripe', 'transfer', 'delivery'], default: 'paystack' },
     paymentReference: String,
     isPaid: { type: Boolean, default: false },
     paidAt: Date,

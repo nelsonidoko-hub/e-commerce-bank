@@ -6,6 +6,7 @@ import MarketReport from '../models/MarketReport.js'
 import { MARKET_CATEGORIES, isMarketCategory, cleanCity, marketStatus, listedStores } from '../utils/market.js'
 import { storeUrl } from '../utils/storeUrl.js'
 import { forgetStore } from '../middleware/storeMiddleware.js'
+import Settings from '../models/Settings.js'
 
 // The Market Square. Public routes read only public product details from
 // shops that opted in; nothing about orders or customers ever leaves a shop.
@@ -22,11 +23,13 @@ function serverError(res, error, where) {
 
 const soldOut = (p) => Array.isArray(p.sizes) && p.sizes.length > 0 && p.sizes.every((s) => !(s.stock > 0))
 
-function card(p, store) {
+// currency: the shop's (shops abroad sell in dollars, euros...)
+function card(p, store, currency = 'NGN') {
   return {
     _id: p._id,
     name: p.name,
     price: p.price,
+    currency,
     oldPrice: p.onSale && p.oldPrice > p.price ? p.oldPrice : null,
     image: p.image,
     soldOut: soldOut(p),
@@ -89,8 +92,15 @@ export const marketProducts = async (req, res) => {
       Product.countDocuments({ store: inShops, hiddenByPlan: { $ne: true }, ...filter }),
       Product.find({ store: inShops, hiddenByPlan: { $ne: true }, ...filter }).sort(sort).skip((page - 1) * PAGE).limit(PAGE).select('name price oldPrice onSale image sizes store createdAt').lean(),
     ])
+    // Each product shows in its own shop's currency
+    const shopIds = [...new Set(products.map((p) => String(p.store)))]
+    const currencies = new Map(
+      shopIds.length
+        ? (await Settings.find({ store: { $in: shopIds } }).select('store currency').lean()).map((s) => [String(s.store), s.currency || 'NGN'])
+        : []
+    )
     res.json({
-      products: products.map((p) => card(p, byId.get(String(p.store)))),
+      products: products.map((p) => card(p, byId.get(String(p.store)), currencies.get(String(p.store)))),
       total,
       page,
       pages: Math.ceil(total / PAGE),

@@ -1,5 +1,6 @@
 import Order from '../models/Order.js'
 import { restoreStock } from './stock.js'
+import { stripeStillOwes } from './stripeSessions.js'
 
 export const HOLD_MINUTES = 30
 
@@ -22,10 +23,13 @@ export async function expireUnpaidOrders() {
     paymentMethod: { $ne: 'delivery' },
     $or: expiryCondition(),
   })
-    .select('_id store')
+    .select('_id store paymentMethod stripeSessionId createdAt')
     .setOptions({ allStores: true })
 
-  for (const { _id, store } of stale) {
+  for (const stale1 of stale) {
+    const { _id, store } = stale1
+    // A Stripe payment may be paid or still clearing at the bank: ask first
+    if (stale1.paymentMethod === 'stripe' && (await stripeStillOwes(stale1).catch(() => false))) continue
     // Atomic claim: only cancels if it is still unpaid AND still expired
     // (a "Pay now" click in the meantime extends expiresAt and wins)
     const order = await Order.findOneAndUpdate(

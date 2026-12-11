@@ -1,5 +1,6 @@
 import mongoose from 'mongoose'
 import { tenantPlugin } from '../utils/tenant.js'
+import { CURRENCY_CODES } from '../utils/money.js'
 
 const str = (def = '') => ({ type: String, default: def, trim: true })
 
@@ -45,11 +46,21 @@ const settingsSchema = new mongoose.Schema(
       googleVerification: str(),
     },
 
+    // The shop's currency: every price, order and payment is in it
+    currency: { type: String, enum: CURRENCY_CODES, default: 'NGN' },
+    // Who takes card payments: Paystack (Africa) or Stripe (US, Europe and
+    // more). Each uses the shop's own account (Admin → Payments).
+    onlinePayments: { type: String, enum: ['paystack', 'stripe'], default: 'paystack' },
+
     shipping: {
-      // Charged on every delivery order
+      // Charged on every delivery order inside the shop's own country
       flatRate: { type: Number, default: 3500, min: 0 },
       // Orders at or above this subtotal ship free. 0 = never free.
       freeShippingThreshold: { type: Number, default: 0, min: 0 },
+      // Delivery to other countries (the shop's country is address.country):
+      // off = only home deliveries are accepted
+      internationalEnabled: { type: Boolean, default: false },
+      internationalRate: { type: Number, default: 0, min: 0 },
     },
 
     tax: {
@@ -65,9 +76,16 @@ const settingsSchema = new mongoose.Schema(
       bankName: str(),
       accountNumber: str(),
       accountName: str(),
+      // Routing number (US), sort code (UK), BIC / SWIFT (Europe, international)
+      bankCode: str(),
+      // How most people in the US send money; any of them is enough on its own
+      zelle: str(),
+      venmo: str(),
+      cashApp: str(),
       note: str(),
-      // Unpaid transfer orders are cancelled (and stock released) after this
-      holdHours: { type: Number, default: 24, min: 1, max: 72 },
+      // Unpaid transfer orders are cancelled (and stock released) after this.
+      // Up to a week, for international transfers.
+      holdHours: { type: Number, default: 24, min: 1, max: 168 },
     },
     payOnDelivery: {
       enabled: { type: Boolean, default: false },

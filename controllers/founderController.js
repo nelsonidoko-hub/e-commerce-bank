@@ -176,7 +176,7 @@ export const overview = async (req, res) => {
     }
 
     const paid = (from, to) =>
-      BillingPayment.find({ status: 'paid', kind: { $ne: 'gift' }, paidAt: { $gte: from, $lt: to } }).select('amount').lean()
+      BillingPayment.find({ status: 'paid', kind: { $ne: 'gift' }, paidAt: { $gte: from, $lt: to } }).select('amount currency').lean()
     const [thisMonth, lastMonth, failed, recentPayments, recentActions] = await Promise.all([
       paid(monthStart(now), monthStart(now, 1)),
       paid(monthStart(now, -1), monthStart(now)),
@@ -185,15 +185,16 @@ export const overview = async (req, res) => {
       PlatformAction.find({}).sort({ createdAt: -1 }).limit(15).lean(),
     ])
     const openReports = await MarketReport.find({ status: 'open' }).sort({ createdAt: -1 }).limit(10).lean()
-    const sum = (list) => list.reduce((t, p) => t + (p.amount || 0), 0)
+    // Naira and dollar payments are added up separately (dollars: merchants abroad)
+    const sum = (list, currency = 'NGN') => list.filter((p) => (p.currency || 'NGN') === currency).reduce((t, p) => t + (p.amount || 0), 0)
     const names = new Map(stores.map((s) => [String(s._id), s.name]))
-    const withShop = (p) => ({ reference: p.reference, store: p.store, storeName: names.get(String(p.store)) || '', amount: p.amount, plan: p.plan, kind: p.kind, reason: p.failureReason, date: p.paidAt || p.createdAt })
+    const withShop = (p) => ({ reference: p.reference, store: p.store, storeName: names.get(String(p.store)) || '', amount: p.amount, currency: p.currency || 'NGN', plan: p.plan, kind: p.kind, reason: p.failureReason, date: p.paidAt || p.createdAt })
 
     res.json({
       shops: stores.length,
       newThisWeek: stores.filter((s) => new Date(s.createdAt) >= new Date(now - 7 * DAY)).length,
       states,
-      income: { thisMonth: sum(thisMonth), lastMonth: sum(lastMonth), monthlyRecurring: mrr },
+      income: { thisMonth: sum(thisMonth), lastMonth: sum(lastMonth), monthlyRecurring: mrr, usd: { thisMonth: sum(thisMonth, 'USD'), lastMonth: sum(lastMonth, 'USD') } },
       trialsEnding,
       overdue,
       failedPayments: failed.map(withShop),

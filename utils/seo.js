@@ -1,3 +1,4 @@
+import { formatMoney, currencyOf } from './money.js'
 import FeatureSettings from '../models/FeatureSettings.js'
 import Store from '../models/Store.js'
 import Product from '../models/Product.js'
@@ -30,7 +31,8 @@ const clip = (text, max) => {
   const cut = t.slice(0, max - 1)
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max - 20)).trim()}…`
 }
-const naira = (n) => `₦${Number(n || 0).toLocaleString('en-NG')}`
+// Prices in the shop's currency (set below, per page)
+const naira = (n, currency = 'NGN') => formatMoney(n, currency)
 // Link previews need a real picture address; drawn sample pictures (data:) can't be shared
 const shareable = (url) => (typeof url === 'string' && /^https?:\/\//i.test(url) ? url : '')
 const titleCase = (s) => String(s || '').replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
@@ -99,6 +101,7 @@ function platformMeta(p) {
 async function shopMeta(store, p) {
   const settings = await getStoreSettings(store)
   const name = settings.storeName || store.name
+  const currency = currencyOf(settings.currency)
   // A shop that isn't open (draft, paused, suspended) shows nothing of its
   // products or pages, here as everywhere else
   if (!storeState(store).live) {
@@ -168,13 +171,13 @@ async function shopMeta(store, p) {
     return {
       ...base,
       type: 'product',
-      title: clip(`${item.name} | ${naira(item.price)} | ${name}`, 70),
-      description: clip(item.description || `${item.name} for ${naira(item.price)} at ${name}. Order online and pay safely.`, 160),
+      title: clip(`${item.name} | ${naira(item.price, currency)} | ${name}`, 70),
+      description: clip(item.description || `${item.name} for ${naira(item.price, currency)} at ${name}. Order online and pay safely.`, 160),
       url: url(p),
       image,
       // samples aren't real products
       noindex: base.noindex || item.isSample,
-      price: { amount: item.price, currency: 'NGN' },
+      price: { amount: item.price, currency },
       jsonLd: [
         {
           '@context': 'https://schema.org',
@@ -187,7 +190,7 @@ async function shopMeta(store, p) {
           offers: {
             '@type': 'Offer',
             url: url(p),
-            priceCurrency: 'NGN',
+            priceCurrency: currency,
             price: item.price,
             availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
             itemCondition: 'https://schema.org/NewCondition',
@@ -363,4 +366,72 @@ export async function robotsFor({ host, slug, origin }) {
     `Sitemap: ${sitemap}`,
     '',
   ].join('\n')
+}
+
+// ---------- installable app (PWA) ----------
+// The web app manifest for the site being visited: the platform, a shop
+// (its name, colour and logo, so it installs as the shop's own app), or a
+// shop's admin ("app=admin": opens straight into the dashboard).
+
+// A Cloudinary picture as a square PNG of the given size (padded, never cut)
+export function squareIcon(url, size, background = 'white') {
+  if (typeof url !== 'string' || !/^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//.test(url)) return ''
+  const bg = /^#[0-9a-f]{6}$/i.test(background) ? `rgb:${background.slice(1)}` : 'white'
+  return url.replace('/image/upload/', `/image/upload/c_pad,w_${size},h_${size},b_${bg},f_png/`)
+}
+
+const ICONS = (prefix) => [
+  { src: `/icons/${prefix}-192.png`, sizes: '192x192', type: 'image/png', purpose: 'any' },
+  { src: `/icons/${prefix}-512.png`, sizes: '512x512', type: 'image/png', purpose: 'any' },
+  { src: `/icons/${prefix}-maskable-512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+]
+const short = (name) => (name.length <= 12 ? name : name.split(/\s+/)[0].slice(0, 12))
+const hex = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : '')
+
+export async function manifestFor({ host, slug, app }) {
+  const site = await siteFor({ host, slug })
+  const admin = app === 'admin'
+  if (!site.store) {
+    const name = platformName()
+    return {
+      id: '/',
+      name,
+      short_name: short(name),
+      description: 'Build your online shop in minutes.',
+      start_url: '/',
+      scope: '/',
+      display: 'standalone',
+      background_color: '#ffffff',
+      theme_color: '#4338CA',
+      icons: ICONS('platform'),
+      appleIcon: '/icons/platform-180.png',
+    }
+  }
+  const store = site.store
+  const settings = await getStoreSettings(store)
+  const logo = await Logo.findOne({ store: store._id }).select('imageUrl').lean()
+  const shopName = (settings.storeName || store.name || 'Shop').trim()
+  const name = admin ? `${shopName} Admin` : shopName
+  const brand = hex(settings.theme?.brandColor)
+  const logoIcons = squareIcon(logo?.imageUrl, 512)
+    ? [
+        { src: squareIcon(logo.imageUrl, 192), sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: squareIcon(logo.imageUrl, 512), sizes: '512x512', type: 'image/png', purpose: 'any' },
+        // maskable: the logo smaller in the middle, so round icons don't cut it
+        { src: squareIcon(logo.imageUrl, 512).replace('c_pad,w_512,h_512', 'c_pad,w_340,h_340,b_white/c_pad,w_512,h_512'), sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ]
+    : null
+  return {
+    id: admin ? '/admin' : '/',
+    name,
+    short_name: admin ? 'Admin' : short(shopName),
+    description: admin ? `Orders, products and sales for ${shopName}` : clip(settings.seo?.description || `Shop online at ${shopName}`, 120),
+    start_url: admin ? '/admin' : '/',
+    scope: admin ? '/admin' : '/',
+    display: 'standalone',
+    background_color: '#ffffff',
+    theme_color: brand || '#ffffff',
+    icons: logoIcons || ICONS('shop'),
+    appleIcon: squareIcon(logo?.imageUrl, 180) || '/icons/shop-180.png',
+  }
 }

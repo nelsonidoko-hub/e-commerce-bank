@@ -125,10 +125,10 @@ const order = (paymentMethod, quantity = 1) =>
   run([protect, O.createOrder], { host, token: cust.token, body: { items: [{ product: String(product._id), size: 'M', quantity }], deliveryMethod: 'pickup', shippingAddress: { phone: '0801' }, paymentMethod } })
 const stock = async () => (await Product.findOne({ store: shop._id, _id: product._id })).sizes[0].stock
 
-await check('bank transfer needs a bank, a 10-digit account number and a name before it can be switched on', async () => {
+await check('bank transfer needs a bank, a 10-digit account number and a name before it can be switched on (holds up to a week)', async () => {
   assert.equal((await settings({ bankTransfer: { enabled: true } })).statusCode, 400)
   assert.equal((await settings({ bankTransfer: { accountNumber: '12345' } })).statusCode, 400)
-  assert.equal((await settings({ bankTransfer: { holdHours: 100 } })).statusCode, 400)
+  assert.equal((await settings({ bankTransfer: { holdHours: 200 } })).statusCode, 400)
   const r = await settings({ bankTransfer: { enabled: true, bankName: 'GTBank', accountNumber: '0123456789', accountName: 'Bola Adeyemi', note: 'Send proof on WhatsApp', holdHours: 12 }, payOnDelivery: { enabled: true } })
   assert.equal(r.statusCode, 200, JSON.stringify(r.body))
 })

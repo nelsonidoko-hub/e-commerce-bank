@@ -1,4 +1,4 @@
-import { pageMeta, sitemapFor, robotsFor } from '../utils/seo.js'
+import { pageMeta, sitemapFor, robotsFor, manifestFor } from '../utils/seo.js'
 
 // Read by the frontend's Vercel functions (frontend/api), which say which
 // site the visitor is on with X-Store-Host (and ?store= while developing).
@@ -41,5 +41,18 @@ export const getRobots = async (req, res) => {
   } catch (error) {
     console.error('Robots error:', error)
     res.status(500).send('User-agent: *\nAllow: /\n')
+  }
+}
+
+// GET /api/seo/manifest?app=admin: the installable-app manifest of the site
+// (platform, shop, or a shop's admin). Read by the frontend's /manifest.webmanifest.
+export const getManifest = async (req, res) => {
+  try {
+    const manifest = await manifestFor({ ...site(req), app: req.query.app === 'admin' ? 'admin' : '' })
+    res.set('Cache-Control', 'public, max-age=300')
+    res.json(manifest)
+  } catch (error) {
+    console.error('Manifest error:', error)
+    res.status(500).json({ message: 'Something went wrong' })
   }
 }

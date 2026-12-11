@@ -17,6 +17,10 @@ const paymentConfigSchema = new mongoose.Schema(
     liveSecretEnc: { type: String, default: '' },
     liveLast4: { type: String, default: '' },
 
+    // Stripe only: the signing secret of the shop's webhook (whsec_...), per mode
+    testWebhookEnc: { type: String, default: '' },
+    liveWebhookEnc: { type: String, default: '' },
+
     // Who last changed the keys
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },

@@ -1,5 +1,6 @@
 import Discount from '../models/Discount.js'
 import Order from '../models/Order.js'
+import { formatMoney, roundMoney } from './money.js'
 
 // Errors that are safe to show the customer as-is
 export class DiscountError extends Error {}
@@ -12,7 +13,8 @@ const COUNTS_AS_USED = { $ne: 'cancelled' }
 // Used both for the preview at checkout and again when the order is created,
 // so the amount charged is always decided on the server.
 // storeId: codes belong to one shop, and usage only counts that shop's orders.
-export async function applyDiscount(storeId, rawCode, subtotal, userId) {
+// currency: the shop's, for the messages and rounding (naira: whole naira)
+export async function applyDiscount(storeId, rawCode, subtotal, userId, currency = 'NGN') {
   if (!storeId) throw new Error('applyDiscount needs a store')
   const code = String(rawCode || '').trim().toUpperCase()
   if (!code) throw new DiscountError('Enter a discount code')
@@ -27,7 +29,7 @@ export async function applyDiscount(storeId, rawCode, subtotal, userId) {
   }
 
   if (subtotal < discount.minOrder) {
-    throw new DiscountError(`Spend ₦${discount.minOrder.toLocaleString()} or more to use this code`)
+    throw new DiscountError(`Spend ${formatMoney(discount.minOrder, currency)} or more to use this code`)
   }
 
   if (discount.usageLimit > 0) {
@@ -51,7 +53,7 @@ export async function applyDiscount(storeId, rawCode, subtotal, userId) {
 
   let amount =
     discount.discountType === 'percent'
-      ? Math.round((subtotal * discount.value) / 100)
+      ? roundMoney((subtotal * discount.value) / 100, currency)
       : discount.value
 
   if (discount.discountType === 'percent' && discount.maxDiscount > 0) {
@@ -59,7 +61,7 @@ export async function applyDiscount(storeId, rawCode, subtotal, userId) {
   }
 
   // A discount can never be more than the goods cost
-  amount = Math.min(Math.round(amount), subtotal)
+  amount = Math.min(roundMoney(amount, currency), subtotal)
 
   return { discount, amount }
 }
